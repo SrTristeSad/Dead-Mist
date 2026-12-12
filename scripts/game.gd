@@ -2,6 +2,12 @@ extends Node3D
 
 const Zone = preload("res://scripts/zone.gd")
 const Player = preload("res://scripts/player.gd")
+const Building = preload("res://scripts/building.gd")
+const RECIPES = {"axe":{"wood":3,"stone":2},"pickaxe":{"wood":3,"stone":3},"spear":{"wood":4,"iron":2}}
+const TOOL_NAMES = {"axe":"Machado","pickaxe":"Picareta","spear":"Lança"}
+var structures: Array = []
+var building: Node3D
+var hud_tools: Label
 const SAVE_PATH = "user://dead_mist_v1.json"
 var player: CharacterBody3D
 var zone: Node3D
@@ -16,7 +22,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -52,7 +58,9 @@ func _setup_input() -> void:
 		"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],
 		"up":[KEY_W,KEY_UP],"down":[KEY_S,KEY_DOWN],
 		"gather":[KEY_E],"attack":[KEY_F],"plant":[KEY_P],
-		"water_tree":[KEY_R],"eat":[KEY_Q],"drink":[KEY_G],"save_game":[KEY_F5]
+		"water_tree":[KEY_R],"eat":[KEY_Q],"drink":[KEY_G],"save_game":[KEY_F5],
+		"build_mode":[KEY_B],"build_next":[KEY_N],"build_rotate":[KEY_V],"build_place":[KEY_C],"door":[KEY_T],
+		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -84,6 +92,9 @@ func _enter_zone(base: bool) -> void:
 	if is_instance_valid(zone):
 		if in_base:
 			base_records = zone.records.duplicate(true)
+			if is_instance_valid(building):
+				structures = building.records.duplicate(true)
+		building = null
 		remove_child(zone)
 		zone.queue_free()
 	in_base = base
@@ -95,6 +106,10 @@ func _enter_zone(base: bool) -> void:
 	player.position = Vector3(0,0.1,0)
 	player.reset_motion()
 	zone.populate(player,elapsed,_take_damage)
+	if base:
+		building = Building.new()
+		zone.add_child(building)
+		building.restore(structures)
 	camera.position = player.position+camera_offset
 	camera.look_at(player.position+Vector3.UP*0.7,Vector3.UP)
 	if base:
@@ -143,6 +158,21 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("save_game"):
 		save_game()
 		_notice("Jogo salvo.")
+	if Input.is_action_just_pressed("build_mode"):
+		toggle_build()
+	if Input.is_action_just_pressed("build_next"):
+		next_build()
+	if Input.is_action_just_pressed("build_rotate"):
+		rotate_build()
+	if Input.is_action_just_pressed("build_place"):
+		place_build()
+	if Input.is_action_just_pressed("door"):
+		open_door()
+	for tool in ["axe","pickaxe","spear"]:
+		if Input.is_action_just_pressed("craft_"+tool):
+			craft(tool)
+	if is_instance_valid(building):
+		building.update_preview(player,zone.records,get_tree().get_nodes_in_group("zombies"),bag)
 	refresh_time += delta
 	if refresh_time >= 0.5:
 		refresh_time = 0.0
@@ -186,7 +216,12 @@ func gather() -> void:
 		_notice("A árvore ainda está crescendo.")
 		return
 	if kind in ["tree","stone","iron"]:
-		obj.record["hp"] = int(obj.record.get("hp",2))-1
+		var power = 1
+		if kind=="tree" and int(bag["axe"])>0:
+			power = 2
+		elif kind in ["stone","iron"] and int(bag["pickaxe"])>0:
+			power = 2
+		obj.record["hp"] = int(obj.record.get("hp",2))-power
 		if int(obj.record["hp"])>0:
 			_notice("Coletando... faltam %d golpes." % int(obj.record["hp"]))
 			return
@@ -215,7 +250,11 @@ func attack() -> void:
 	if enemy == null:
 		_notice("Nenhum zumbi ao alcance.")
 		return
-	if enemy.hit():
+	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP,enemy.global_position+Vector3.UP,1)
+	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+		_notice("Há um obstáculo entre você e o zumbi.")
+		return
+	if enemy.hit(2 if int(bag["spear"])>0 else 1):
 		_notice("Zumbi eliminado.")
 	else:
 		_notice("Golpe acertou o zumbi.")
@@ -241,6 +280,9 @@ func plant() -> void:
 		if point.distance_to(Vector2(float(record["x"]),float(record["z"])))<2.7:
 			_notice("Não há espaço suficiente.")
 			return
+	if is_instance_valid(building) and building.occupied(point):
+		_notice("Há uma construção neste local.")
+		return
 	if _nearest("zombies",3.0)!=null:
 		_notice("Há um zumbi perto demais.")
 		return
@@ -284,12 +326,62 @@ func drink() -> void:
 	else:
 		_notice("Sem água ou você não está com sede.")
 
+func craft(tool: String) -> void:
+	if not RECIPES.has(tool):
+		return
+	if int(bag[tool])>0:
+		_notice("Você já possui "+TOOL_NAMES[tool]+".")
+		return
+	var cost = RECIPES[tool]
+	for item in cost:
+		if int(bag[item])<int(cost[item]):
+			_notice("Recursos insuficientes para "+TOOL_NAMES[tool]+".")
+			return
+	for item in cost:
+		_add_item(item,-int(cost[item]))
+	_add_item(tool,1)
+	_notice(TOOL_NAMES[tool]+" fabricado.")
+	save_game()
+
+func toggle_build() -> void:
+	if not is_instance_valid(building):
+		_notice("Só é possível construir na base.")
+		return
+	building.mode = not building.mode
+	_notice("Modo construção ativado." if building.mode else "Modo construção desativado.")
+
+func next_build() -> void:
+	if is_instance_valid(building) and building.mode:
+		building.selection = (building.selection+1)%Building.TYPES.size()
+
+func rotate_build() -> void:
+	if is_instance_valid(building) and building.mode:
+		building.facing = (building.facing+1)%4
+
+func place_build() -> void:
+	if not is_instance_valid(building) or not building.mode:
+		return
+	if building.place(player,zone.records,get_tree().get_nodes_in_group("zombies"),bag):
+		_notice("Construção concluída.")
+		save_game()
+	else:
+		_notice("Local inválido ou materiais insuficientes.")
+
+func open_door() -> void:
+	if is_instance_valid(building) and building.toggle_door(player,get_tree().get_nodes_in_group("zombies")):
+		save_game()
+		_notice("Porta acionada.")
+	else:
+		_notice("Aproxime-se de uma porta e mantenha a passagem livre.")
+
 func save_game() -> void:
 	if testing:
 		return
 	if in_base and is_instance_valid(zone):
 		base_records = zone.records.duplicate(true)
-	var payload = {"version":1,"base_seed":base_seed,"base_records":base_records,
+	if in_base and is_instance_valid(building):
+		structures = building.records.duplicate(true)
+	var payload = {"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -310,6 +402,9 @@ func _load_game() -> void:
 		return
 	base_seed = int(data.get("base_seed",base_seed))
 	base_records = data.get("base_records",null)
+	var saved_structures = data.get("structures",[])
+	if saved_structures is Array:
+		structures = saved_structures
 	elapsed = maxf(0.0,float(data.get("elapsed",0)))
 	var stored = data.get("bag",{})
 	if stored is Dictionary:
@@ -376,9 +471,10 @@ func _make_hud() -> void:
 	var info = VBoxContainer.new()
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.1"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.2"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
+	hud_tools = _label(info)
 	hud_hint = _label(info)
 	hud_message = _label(info,18)
 	hud_message.modulate = Color("#e9d6a4")
@@ -411,10 +507,26 @@ func _make_hud() -> void:
 	_button(actions,"R • Regar",water_tree)
 	_button(actions,"Q • Comer",eat)
 	_button(actions,"G • Beber",drink)
+	var build_buttons = GridContainer.new()
+	build_buttons.columns = 4
+	layout.add_child(build_buttons)
+	_button(build_buttons,"B • Construir",toggle_build)
+	_button(build_buttons,"N • Peça",next_build)
+	_button(build_buttons,"V • Girar",rotate_build)
+	_button(build_buttons,"C • Colocar",place_build)
+	_button(build_buttons,"T • Porta",open_door)
+	_button(build_buttons,"1 • Machado",func(): craft("axe"))
+	_button(build_buttons,"2 • Picareta",func(): craft("pickaxe"))
+	_button(build_buttons,"3 • Lança",func(): craft("spear"))
 
 func _update_hud() -> void:
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
+	hud_tools.text = "Ferramentas: Machado %d | Picareta %d | Lança %d" % [bag["axe"],bag["pickaxe"],bag["spear"]]
+	if is_instance_valid(building) and building.mode:
+		var kind = Building.TYPES[building.selection]
+		hud_hint.text = "Construir: "+Building.NAMES[kind]+" | Custo: "+str(Building.COSTS[kind])+" | "+("Livre" if building.allowed else "Bloqueado")
+		return
 	var resource = _nearest("resources",3.0)
 	if resource != null:
 		hud_hint.text = "Perto: "+_resource_name(str(resource.record["kind"]))

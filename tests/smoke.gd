@@ -38,6 +38,38 @@ func _run() -> void:
 			obj.refresh(game.elapsed+101.0)
 			if obj.stage!=3:
 				failures.append("Tree growth")
+	# Construction cost, occupancy and persistence.
+	game.bag["wood"] = 30
+	game.bag["stone"] = 10
+	game.bag["iron"] = 10
+	game.craft("axe")
+	if game.bag["axe"]!=1 or game.bag["wood"]!=27:
+		failures.append("Crafting cost")
+	game.craft("axe")
+	if game.bag["wood"]!=27:
+		failures.append("Duplicate craft")
+	game.player.position = Vector3(0,0.1,5.9)
+	game.player.visual.rotation.y = PI
+	game.zone.records.clear()
+	game.building.mode = true
+	game.building.selection = 0
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Build floor")
+	elif game.building.place(game.player,[],[],game.bag):
+		failures.append("Duplicate floor")
+	game.building.selection = 1
+	game.building.facing = 2
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Build wall")
+	game.building.selection = 2
+	game.building.facing = 1
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Build door")
+	var built = game.building.records.size()
+	game._enter_zone(false)
+	game._enter_zone(true)
+	if game.building.records.size()!=built or built!=3:
+		failures.append("Construction persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

@@ -43,8 +43,10 @@ func _physics_process(delta: float) -> void:
 		if distance > 1.35:
 			direction = difference.normalized()
 		elif cooldown <= 0.0:
-			cooldown = 1.25
-			attacked.emit(8.0)
+			var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,target.global_position+Vector3.UP,1)
+			if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+				cooldown = 1.25
+				attacked.emit(8.0)
 	else:
 		wander_timer -= delta
 		if wander_timer <= 0.0:
@@ -63,8 +65,8 @@ func _physics_process(delta: float) -> void:
 		phase += delta*7.0
 	Art.animate(limbs,phase,direction.length_squared()>0.01,true)
 
-func hit() -> bool:
-	hp -= 1
+func hit(damage: int = 1) -> bool:
+	hp -= damage
 	if hp <= 0:
 		remove_from_group("zombies")
 		queue_free()

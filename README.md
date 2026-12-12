@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.1
+## Protótipo 0.2
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -20,7 +20,7 @@ WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: b
 - Sem multiplayer, servidor, assets comerciais ou plugins.
 
 ## Limitações
-Os modelos são geometria provisória, não são assets Synty. O cenário ainda não tem casas, interiores, construção de paredes, armas equipáveis, crafting, agricultura de alimentos ou navegação avançada de zumbis. A câmera e a interface precisam de teste visual e ajuste em aparelhos reais. Ainda não há exportação Android configurada. A base conserva recursos, mas os zumbis são recriados a cada carregamento da região. Ao morrer, o jogador volta à base sem perder os itens (provisório).
+Os modelos são geometria provisória, não são assets Synty. O cenário ainda não tem casas pré-fabricadas, interiores decorados, armas visualmente equipáveis, agricultura de alimentos ou navegação avançada de zumbis. A câmera e a interface precisam de teste visual e ajuste em aparelhos reais. Ainda não há exportação Android configurada. A base conserva recursos, mas os zumbis são recriados a cada carregamento da região. Ao morrer, o jogador volta à base sem perder os itens (provisório).
 
 ## Organização
 scenes/ — entrada do jogo.
@@ -30,3 +30,8 @@ scripts/player.gd / zombie.gd — entidades.
 scripts/resource.gd — recursos e crescimento.
 scripts/art.gd / fog.gdshader — visual provisório.
 tests/ — testes de fumaça.
+
+## Construção e fabricação (0.2)
+B ativa/desativa construção; N troca piso/parede/porta; V gira; C coloca; T abre/fecha porta próxima. Prévia verde/vermelha indica disponibilidade. Paredes e portas exigem piso adjacente. Construções apenas na base, com persistência e colisão. O piso custa 3 madeira, parede 4 madeira, porta 5 madeira e 1 ferro.
+
+1 fabrica machado (3 madeira, 2 pedra); 2 picareta (3 madeira, 3 pedra); 3 lança (4 madeira, 2 ferro). Ferramentas melhoram coleta/combate automaticamente; ainda não são exibidas na mão. Sem durabilidade nesta versão. Fome, sede e plantio anteriores preservados. Zumbis não atacam através de paredes, mas ainda não contornam obstáculos de forma inteligente.
