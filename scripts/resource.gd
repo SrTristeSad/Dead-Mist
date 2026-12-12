@@ -39,6 +39,9 @@ func refresh(now: float) -> void:
 		visuals.remove_child(child)
 		child.queue_free()
 	hitbox.set_deferred("disabled",true)
+	if kind=="vehicle":
+		_vehicle_visual()
+		return
 	var variant = absi(roundi(float(record.x)*97.0+float(record.z)*43.0))
 	var synty_model = Synty.resource(visuals,kind,stage,variant,bool(record.get("dead_tree",false)))
 	if synty_model!=null:
@@ -108,6 +111,8 @@ func _update_picker(kind: String) -> void:
 		size = Vector3(2.8,4.6,2.8)*ratio
 	elif kind in Farm.CROPS:
 		size = Vector3(0.9,0.8,0.9)
+	elif kind=="vehicle":
+		size = Vector3(2.0,1.65,4.0)
 	elif kind=="water":
 		size = Vector3(0.65,0.8,0.65)
 	elif kind in ["stone","iron"]:
@@ -157,3 +162,27 @@ func _external_visual(kind: String) -> bool:
 			var a = n*TAU/5
 			Art.rock(visuals,Vector3(0.12,0.12,0.12),Color("#a4473d"),Vector3(cos(a)*0.35,0.55,sin(a)*0.35))
 	return true
+
+func _vehicle_visual() -> void:
+	var model = Models.spawn(visuals,"res://Assets/Synty/PolygonStarter/Prefabs/SM_PolygonCity_Veh_Car_Small_01.tscn",1.55)
+	if model!=null:
+		Models.fit(model,Vector3(1.9,1.55,3.9))
+	else:
+		var colors = [Color("#68797d"),Color("#8b7664"),Color("#777d65")]
+		var color = colors[posmod(roundi(float(record.x)*31.0+float(record.z)*17.0),colors.size())]
+		Art.box(visuals,Vector3(1.75,0.58,3.82),color,Vector3(0,0.57,0))
+		Art.box(visuals,Vector3(1.51,0.60,1.78),Color("#424f54"),Vector3(0,1.14,0.15))
+		Art.box(visuals,Vector3(1.55,0.12,1.70),color,Vector3(0,1.48,0.15))
+		for side in [-1,1]:
+			for zz in [-1.25,1.25]:
+				var tire = Art.cylinder(visuals,0.34,0.34,0.23,Color("#303334"),Vector3(side*0.86,0.34,zz))
+				tire.rotation.z = PI/2.0
+			Art.box(visuals,Vector3(0.36,0.17,0.07),Color("#c9bd92"),Vector3(side*0.53,0.62,-1.94))
+			Art.box(visuals,Vector3(0.34,0.16,0.07),Color("#874a40"),Vector3(side*0.55,0.62,1.94))
+		Art.box(visuals,Vector3(1.75,0.14,0.17),Color("#464b4a"),Vector3(0,0.31,-1.95))
+		Art.box(visuals,Vector3(1.75,0.14,0.17),Color("#464b4a"),Vector3(0,0.31,1.95))
+	var shape = BoxShape3D.new()
+	shape.size = Vector3(1.9,1.45,3.90)
+	hitbox.set_deferred("shape",shape)
+	hitbox.set_deferred("position",Vector3(0,0.725,0))
+	hitbox.set_deferred("disabled",false)

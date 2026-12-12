@@ -98,3 +98,17 @@ static func skeleton(root: Node) -> Skeleton3D:
 		if result!=null:
 			return result
 	return null
+
+# Fit decorative shells to gameplay collision footprints, without relying on asset units.
+static func fit(holder: Node3D,size: Vector3) -> void:
+	if holder==null:
+		return
+	var bounds: Array = []
+	_mesh_bounds(holder,holder,bounds)
+	if bounds.is_empty():
+		return
+	var merged: AABB = bounds[0]
+	for i in range(1,bounds.size()):
+		merged = merged.merge(bounds[i])
+	if merged.size.x>0.001 and merged.size.y>0.001 and merged.size.z>0.001:
+		holder.scale = size/merged.size

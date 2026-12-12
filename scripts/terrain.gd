@@ -16,7 +16,7 @@ var base_region = false
 var path_angle = 0.0
 var rng = RandomNumberGenerator.new()
 
-func setup(seed_value: int,base: bool,biome: String,ruins: Array,color: Color) -> void:
+func setup(seed_value: int,base: bool,biome: String,ruins: Array,color: Color,vehicles: Array = []) -> void:
 	base_region = base
 	profile = biome
 	rng.seed = seed_value
@@ -29,8 +29,10 @@ func setup(seed_value: int,base: bool,biome: String,ruins: Array,color: Color) -
 	amplitude = 0.0 if base else float({"Bosque":2.2,"Vale seco":3.6,"Mata fechada":2.0,"Campo abandonado":1.3,"Bairro abandonado":0.8,"Floresta morta":2.4,"Região rochosa":3.4}.get(biome,1.8))
 	for ruin in ruins:
 		pads.append({"point":Vector2(float(ruin.x),float(ruin.z)),"radius":6.2})
+	for car in vehicles:
+		pads.append({"point":Vector2(float(car.x),float(car.z)),"radius":4.0})
 	if not base:
-		_add_patches(ruins)
+		_add_patches(ruins+vehicles)
 	_build_surface(color)
 	_add_horizon()
 

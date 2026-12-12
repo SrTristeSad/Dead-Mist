@@ -261,13 +261,31 @@ func _run() -> void:
 	root.add_child(b)
 	a.generate(12345,false)
 	b.generate(12345,false)
-	if a.records!=b.records or a.zombie_count!=b.zombie_count or a.ruins!=b.ruins or absf(a.height_at(16,4)-b.height_at(16,4))>0.0001:
+	if a.records!=b.records or a.zombie_count!=b.zombie_count or a.ruins!=b.ruins or a.vehicles!=b.vehicles or absf(a.height_at(16,4)-b.height_at(16,4))>0.0001:
 		failures.append("Deterministic zone")
 	for record in a.records:
 		var radius = Vector2(float(record["x"]),float(record["z"])).length()
 		if radius<6.4 or radius>32.1:
 			failures.append("Resource spawn safety")
 			break
+	# Vehicle records use safe roadside footprints and one-time loot.
+	var found_vehicle = false
+	for seed_value in range(1,16):
+		var roadside = ZoneScript.new()
+		root.add_child(roadside)
+		roadside.generate(seed_value,false)
+		for car in roadside.vehicles:
+			found_vehicle = true
+			if not roadside.records.has(car) or not car.items.has("iron") or car.looted:
+				failures.append("Vehicle loot record")
+			for house in roadside.ruins:
+				if Vector2(float(car.x),float(car.z)).distance_to(Vector2(float(house.x),float(house.z)))<9.3:
+					failures.append("Vehicle overlaps house")
+		roadside.queue_free()
+		if found_vehicle:
+			break
+	if not found_vehicle:
+		failures.append("Roadside vehicles")
 	# At least one generated region must have an explorable building and loot.
 	var found_ruin = false
 	for seed_value in range(1,16):

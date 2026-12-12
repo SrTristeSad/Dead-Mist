@@ -1,6 +1,11 @@
 extends Node3D
 
 const Art = preload("res://scripts/art.gd")
+const Models = preload("res://scripts/models.gd")
+const HOUSE = "res://Assets/Synty/PolygonStarter/Prefabs/SM_PolygonApocalypse_Bld_House_01.tscn"
+var exterior: Node3D
+var interior_meshes: Array[MeshInstance3D] = []
+var interior_open = true
 const RADIUS = 6.2
 var record: Dictionary
 
@@ -43,6 +48,25 @@ func _ready() -> void:
 	for i in range(4):
 		var rubble = Art.rock(self,Vector3(0.34,0.16,0.25),plaster.darkened(0.22),Vector3(-3.0+i*0.42,0.12,3.25))
 		rubble.rotation.y = i*1.2
+	for child in get_children():
+		if child is MeshInstance3D:
+			interior_meshes.append(child)
+	exterior = Models.spawn(self,HOUSE,4.4)
+	if exterior!=null:
+		Models.fit(exterior,Vector3(6.9,4.4,5.9))
+		exterior.visible = false
+
+func update_view(player: Vector3) -> void:
+	if not is_instance_valid(exterior):
+		return
+	var distance = Vector2(player.x,player.z).distance_to(Vector2(global_position.x,global_position.z))
+	var reveal = distance<10.0 if not interior_open else distance<12.0
+	if reveal==interior_open:
+		return
+	interior_open = reveal
+	exterior.visible = not reveal
+	for mesh in interior_meshes:
+		mesh.visible = reveal
 
 func _wall(size: Vector3, at: Vector3, color: Color) -> void:
 	Art.box(self,size,color,at)

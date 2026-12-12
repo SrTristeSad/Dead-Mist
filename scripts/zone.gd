@@ -9,6 +9,8 @@ var terrain: Node3D
 var fog_layers: Array[ShaderMaterial] = []
 var forest_noise = FastNoiseLite.new()
 var ruins: Array = []
+var ruin_nodes: Array[Node3D] = []
+var vehicles: Array = []
 var spawn_exclusions: Array = []
 const FOG = preload("res://scripts/fog.gdshader")
 const RADIUS = 36.0
@@ -41,9 +43,10 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 	zombie_count = rng.randi_range(0,4) if base else rng.randi_range(0,26)
 	if not base:
 		_generate_ruins()
+		_generate_vehicles(seed_value)
 	terrain = Terrain.new()
 	add_child(terrain)
-	terrain.setup(seed_value,base,profile,ruins,ground_color)
+	terrain.setup(seed_value,base,profile,ruins,ground_color,vehicles)
 	_fog()
 	_decor(ground_color)
 	if existing is Array:
@@ -75,6 +78,8 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 						record["dead_tree"] = true
 					records.append(record)
 	if not base:
+		for vehicle in vehicles:
+			records.append(vehicle)
 		for ruin in ruins:
 			var loot_pos = Vector2(float(ruin.x),float(ruin.z))
 			records.append({"kind":"loot","x":loot_pos.x,"z":loot_pos.y,"hp":1,
@@ -103,7 +108,47 @@ func _generate_ruins() -> void:
 			house.position = Vector3(p.x,0,p.y)
 			house.rotation.y = float(record.rotation)*PI/2.0
 			add_child(house)
+			ruin_nodes.append(house)
 			break
+
+func _generate_vehicles(seed_value: int) -> void:
+	# Keep roadside placement deterministic and independent of installed art.
+	var road_rng = RandomNumberGenerator.new()
+	road_rng.seed = seed_value
+	var path_angle = road_rng.randf()*TAU
+	var axis = Vector2(cos(path_angle),sin(path_angle))
+	var side = Vector2(-axis.y,axis.x)
+	var count = rng.randi_range(2,5) if profile=="Bairro abandonado" else rng.randi_range(0,2)
+	for i in range(count):
+		for attempt in range(40):
+			var along = rng.randf_range(10.0,27.0)*(-1.0 if rng.randf()<0.5 else 1.0)
+			var shoulder = rng.randf_range(3.7,5.8)*(-1.0 if rng.randf()<0.5 else 1.0)
+			var point = axis*along+side*(shoulder-sin(along*0.12)*2.2)
+			if point.length()>29.0:
+				continue
+			var free = true
+			for house in ruins:
+				if point.distance_to(Vector2(float(house.x),float(house.z)))<Ruin.RADIUS+3.2:
+					free = false
+					break
+			for car in vehicles:
+				if point.distance_to(Vector2(float(car.x),float(car.z)))<6.0:
+					free = false
+					break
+			if not free:
+				continue
+			var facing = atan2(-axis.x,-axis.y)+rng.randf_range(-0.22,0.22)
+			if rng.randf()<0.5:
+				facing += PI
+			vehicles.append({"kind":"vehicle","x":point.x,"z":point.y,"rotation":facing,
+				"hp":1,"looted":false,"items":{"iron":rng.randi_range(1,3),"water":rng.randi_range(0,2),
+				"wood":rng.randi_range(0,2),"ammo":rng.randi_range(0,5)}})
+			break
+
+func update_views(player: Vector3) -> void:
+	for house in ruin_nodes:
+		if is_instance_valid(house):
+			house.update_view(player)
 
 func _free_point(minimum: float, maximum: float,kind: String = "") -> Vector2:
 	for attempt in range(35):
@@ -120,6 +165,10 @@ func _free_point(minimum: float, maximum: float,kind: String = "") -> Vector2:
 				continue
 		for ruin in ruins:
 			if p.distance_to(Vector2(float(ruin.x),float(ruin.z)))<Ruin.RADIUS:
+				free = false
+				break
+		for car in vehicles:
+			if p.distance_to(Vector2(float(car.x),float(car.z)))<4.0:
 				free = false
 				break
 		for exclusion in spawn_exclusions:
@@ -159,6 +208,8 @@ func spawn_resource(record: Dictionary, now: float) -> void:
 	var obj = ResourceNode.new()
 	obj.record = record
 	obj.position = Vector3(float(record["x"]),height_at(float(record.x),float(record.z)),float(record["z"]))
+	if record.kind=="vehicle":
+		obj.rotation.y = float(record.get("rotation",0.0))
 	add_child(obj)
 	obj.refresh(now)
 
@@ -206,6 +257,10 @@ func _decor(color: Color) -> void:
 		var blocked = false
 		for ruin in ruins:
 			if p.distance_to(Vector2(float(ruin.x),float(ruin.z)))<6.2:
+				blocked = true
+				break
+		for car in vehicles:
+			if p.distance_to(Vector2(float(car.x),float(car.z)))<3.2:
 				blocked = true
 				break
 		if blocked:

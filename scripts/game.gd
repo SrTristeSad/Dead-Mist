@@ -146,6 +146,7 @@ func _enter_zone(base: bool) -> void:
 		_place_herd()
 	else:
 		_spawn_wildlife()
+	zone.update_views(player.global_position)
 	camera.position = player.position+camera_offset
 	camera.look_at(player.position+Vector3.UP*0.7,Vector3.UP)
 	if base:
@@ -197,6 +198,7 @@ func _process(delta: float) -> void:
 		_notice("Você caiu. De volta ao abrigo.")
 	if Vector2(player.position.x,player.position.z).length() >= Zone.RADIUS:
 		_enter_zone(not in_base)
+	zone.update_views(player.global_position)
 	var desired = player.position + camera_offset
 	camera.position = camera.position.lerp(desired,1.0-exp(-delta*12.0))
 	camera.look_at(camera.position-camera_offset+Vector3.UP*0.7,Vector3.UP)
@@ -336,10 +338,16 @@ func gather(selected: Node3D = null) -> void:
 	if obj == null:
 		_notice("Nenhum recurso ao alcance.")
 		return
-	if not obj.is_in_group("resources") or player.global_position.distance_to(obj.global_position)>3.0:
-		_notice("Aproxime-se do recurso para coletar.")
+	if not obj.is_in_group("resources"):
 		return
 	var kind = str(obj.record["kind"])
+	var reach = 3.5 if kind=="vehicle" else 3.0
+	if player.global_position.distance_to(obj.global_position)>reach:
+		_notice("Aproxime-se do recurso para coletar.")
+		return
+	if kind=="vehicle" and obj.record.get("looted",false):
+		_notice("Este carro já foi saqueado.")
+		return
 	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.7,obj.global_position+Vector3.UP*0.7,1,[obj.get_rid()])
 	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 		_notice("Um obstáculo bloqueia o recurso.")
@@ -370,7 +378,7 @@ func gather(selected: Node3D = null) -> void:
 		_add_item("wood",4)
 		_add_item("seeds",1)
 		_notice("+4 madeira, +1 semente")
-	elif kind=="loot":
+	elif kind in ["loot","vehicle"]:
 		var items = obj.record.get("items",{})
 		var details: Array[String] = []
 		for item in items:
@@ -382,7 +390,12 @@ func gather(selected: Node3D = null) -> void:
 					amount = 1
 				_add_item(item,amount)
 				details.append("%d %s" % [amount,Equipment.NAMES.get(item,Farm.NAMES.get(item,item))])
-		_notice("Saque: "+", ".join(details))
+		_notice("Saque: "+", ".join(details) if not details.is_empty() else "Nada útil aqui.")
+		if kind=="vehicle":
+			obj.record["looted"] = true
+			obj.record["items"] = {}
+			save_game()
+			return
 	elif kind=="carrot":
 		_add_item("carrot",3)
 		_add_item("carrot_seed",2)
@@ -901,7 +914,7 @@ func _load_game() -> void:
 	expedition = int(data.get("expedition",0))
 
 func _resource_name(kind: String) -> String:
-	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata","loot":"caixa de suprimentos"}.get(kind,kind)
+	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata","loot":"caixa de suprimentos","vehicle":"carro abandonado"}.get(kind,kind)
 
 func _notice(text: String) -> void:
 	if is_instance_valid(hud_message):
@@ -958,7 +971,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.11"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.12"
 	hud_clock = _label(info,16)
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
@@ -1075,6 +1088,8 @@ func _update_hud() -> void:
 	var resource = _nearest("resources",3.0)
 	if resource != null:
 		hud_hint.text = "Perto: "+_resource_name(str(resource.record["kind"]))
+		if resource.record.kind=="vehicle" and resource.record.get("looted",false):
+			hud_hint.text += " | Saqueado"
 		if resource.record.has("planted"):
 			hud_hint.text += " | Crescimento: %d%%" % int(Farm.growth(resource.record,elapsed)*100.0)
 	else:
