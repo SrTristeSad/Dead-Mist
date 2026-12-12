@@ -196,13 +196,42 @@ func populate(player: Node3D, now: float, attack_callback: Callable) -> void:
 		var p = _free_point(14.0,31.0)
 		if p == Vector2.ZERO:
 			continue
-		var z = Zombie.new()
-		z.position = Vector3(p.x,height_at(p.x,p.y)+0.1,p.y)
-		z.target = player
-		z.chase_speed = rng.randf_range(1.7,3.1)
-		z.attacked.connect(attack_callback)
-		zombie_root.add_child(z)
+		_spawn_zombie(p,player,attack_callback)
 		spawn_exclusions.append(p)
+
+func _spawn_zombie(p: Vector2,player: Node3D,attack_callback: Callable) -> Node3D:
+	var zombie = Zombie.new()
+	zombie.position = Vector3(p.x,height_at(p.x,p.y)+0.1,p.y)
+	zombie.target = player
+	zombie.chase_speed = rng.randf_range(1.7,3.1)
+	zombie.attacked.connect(attack_callback)
+	zombie_root.add_child(zombie)
+	return zombie
+
+func reinforce_base(player: Node3D,building: Node3D,attack_callback: Callable) -> bool:
+	if not is_base or zombie_root.get_child_count()>=4:
+		return false
+	for attempt in range(25):
+		var angle = rng.randf()*TAU
+		var p = Vector2(cos(angle),sin(angle))*rng.randf_range(30.5,31.5)
+		if p.distance_to(Vector2(player.position.x,player.position.z))<12.0:
+			continue
+		if is_instance_valid(building) and building.occupied(p):
+			continue
+		var blocked = false
+		for record in records:
+			if p.distance_to(Vector2(float(record.x),float(record.z)))<2.0:
+				blocked = true
+				break
+		for group in ["zombies","animals"]:
+			for actor in get_tree().get_nodes_in_group(group):
+				if p.distance_to(Vector2(actor.position.x,actor.position.z))<4.0:
+					blocked = true
+					break
+		if not blocked:
+			_spawn_zombie(p,player,attack_callback)
+			return true
+	return false
 
 func spawn_resource(record: Dictionary, now: float) -> void:
 	var obj = ResourceNode.new()

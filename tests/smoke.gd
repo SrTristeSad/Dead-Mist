@@ -253,6 +253,39 @@ func _run() -> void:
 			failures.append("Torch persistence")
 	if game.zone.fog_layers.size()!=5:
 		failures.append("Layered fog")
+	# Defense resistance, repair and persistence.
+	var fence = {}
+	for record in game.building.records:
+		if record.kind=="fence":
+			fence = record
+			break
+	if fence.is_empty():
+		failures.append("Fence resistance test fixture")
+	else:
+		var key = game.building.key_of(fence)
+		if fence.hp!=45 or not game.building.damage_defense(key,30) or fence.hp!=15:
+			failures.append("Defense damage")
+		game.player.position = game.building.position_of(fence)+Vector3(0,0.1,2.5)
+		game.bag.wood = 2
+		if not game.building.repair_defense(key,game.player,game.bag) or fence.hp!=40 or game.bag.wood!=1:
+			failures.append("Defense repair")
+		game._enter_zone(false)
+		game._enter_zone(true)
+		var saved_fence = game.building.defense_record(key)
+		if saved_fence.is_empty() or saved_fence.hp!=40:
+			failures.append("Defense damage persistence")
+		if not game.building.damage_defense(key,45) or game.building.nodes.has(key) or not game.building.defense_record(key).is_empty():
+			failures.append("Destroyed defense removed")
+	var domestic_animal: Node3D = null
+	for animal in get_nodes_in_group("animals"):
+		if animal.domestic:
+			domestic_animal = animal
+			break
+	if domestic_animal!=null:
+		var herd_before = game.herd.size()
+		domestic_animal.hit(99)
+		if game.herd.size()!=herd_before-1:
+			failures.append("Domestic death persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

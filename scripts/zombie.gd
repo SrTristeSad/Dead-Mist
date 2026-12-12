@@ -16,6 +16,8 @@ var following_wall = false
 var steer_time = 0.0
 var steer_direction = Vector3.ZERO
 var target: Node3D
+var prey: Node3D
+var sense_timer = 0.0
 var hp = 3
 var cooldown = 0.0
 var phase = 0.0
@@ -59,33 +61,61 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target):
 		return
 	cooldown = maxf(0.0,cooldown-delta)
-	var difference = target.global_position-global_position
-	difference.y = 0.0
-	var distance = difference.length()
+	attack_visual = maxf(0.0,attack_visual-delta)
 	var direction = Vector3.ZERO
 	var move_speed = chase_speed
 	var space = get_world_3d().direct_space_state
-	var visible = false
-	if distance<12.0:
-		var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,target.global_position+Vector3.UP,1)
-		visible = space.intersect_ray(query).is_empty()
+	sense_timer -= delta
+	if sense_timer<=0.0 or not is_instance_valid(prey) or prey.is_queued_for_deletion():
+		sense_timer = 0.3
+		_choose_prey(space)
 	memory = maxf(0.0,memory-delta)
-	if visible:
-		memory = 5.0
-		last_seen = target.position
-	if visible or memory>0.0:
-		var goal = last_seen-position
-		goal.y = 0.0
+	var visible = false
+	var distance = INF
+	var barrier: Dictionary = {}
+	if is_instance_valid(prey) and not prey.is_queued_for_deletion():
+		var difference = prey.global_position-global_position
+		difference.y = 0.0
+		distance = difference.length()
+		if distance<12.0:
+			barrier = _sight_hit(space,prey)
+			visible = barrier.is_empty()
+		if visible:
+			memory = 5.0
+			last_seen = prey.global_position
+		if not barrier.is_empty() and (memory>0.0 or distance<5.0):
+			var body = barrier.collider
+			if body.has_meta("defense_owner") and body.has_meta("defense_key"):
+				var owner = body.get_meta("defense_owner")
+				if is_instance_valid(owner) and barrier.position.distance_to(global_position+Vector3.UP*0.9)<1.85:
+					var key = str(body.get_meta("defense_key"))
+					if not owner.defense_record(key).is_empty():
+						_face(barrier.position,delta)
+						if cooldown<=0.0:
+							cooldown = 1.55
+							attack_visual = 0.55
+							owner.damage_defense(key,6)
+						_walk(Vector3.ZERO,0.0,delta)
+						return
 		if visible and distance<=1.35:
+			_face(prey.global_position,delta)
 			if cooldown<=0.0:
 				cooldown = 1.25
 				attack_visual = 0.55
-				attacked.emit(8.0)
-		elif goal.length()>0.55:
-			direction = goal.normalized()
-		else:
-			memory = 0.0
-	else:
+				if prey==target:
+					attacked.emit(8.0)
+				elif prey.is_in_group("animals"):
+					prey.hit(1)
+		elif visible or memory>0.0:
+			var goal = last_seen-global_position
+			goal.y = 0.0
+			if goal.length()>0.55:
+				direction = goal.normalized()
+			else:
+				memory = 0.0
+		elif distance<5.0 and not barrier.is_empty() and barrier.collider.has_meta("defense_key"):
+			direction = difference.normalized()
+	if not visible and memory<=0.0 and direction.length_squared()<0.01:
 		wander_timer -= delta
 		if wander_timer<=0.0:
 			wander_timer = randf_range(2.0,5.0)
@@ -108,6 +138,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		steer_direction = Vector3.ZERO
 		steer_time = 0.0
+	_walk(direction,move_speed,delta)
+
+func _walk(direction: Vector3,move_speed: float,delta: float) -> void:
 	velocity.x = direction.x*move_speed
 	velocity.z = direction.z*move_speed
 	velocity.y = -1.0 if is_on_floor() else velocity.y-24.0*delta
@@ -119,8 +152,9 @@ func _physics_process(delta: float) -> void:
 		Synty.pose(synty_skeleton,phase,direction.length_squared()>0.01,true)
 	elif external_model==null:
 		Art.animate(limbs,phase,direction.length_squared()>0.01,true)
+		if attack_visual>0.0:
+			limbs["arm_1"].rotation.x = 1.18+sin(attack_visual*PI/0.55)*0.70
 	else:
-		attack_visual = maxf(0.0,attack_visual-delta)
 		if attack_visual>0.0:
 			Models.animate(external_animation,["attack","walk","idle"])
 		elif direction.length_squared()>0.01:
@@ -129,9 +163,49 @@ func _physics_process(delta: float) -> void:
 			Models.animate(external_animation,["idle","stand"])
 
 func hit(damage: int = 1) -> bool:
+	if is_queued_for_deletion():
+		return false
 	hp -= damage
 	if hp <= 0:
 		remove_from_group("zombies")
 		queue_free()
 		return true
 	return false
+
+func _face(point: Vector3,delta: float) -> void:
+	var direction = point-global_position
+	direction.y = 0.0
+	if direction.length_squared()>0.01:
+		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(-direction.x,-direction.z),minf(delta*14.0,1.0))
+
+func _sight_hit(space: PhysicsDirectSpaceState3D,obj: Node3D) -> Dictionary:
+	var height = 1.0 if obj==target else 0.45
+	var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*0.9,obj.global_position+Vector3.UP*height,1)
+	return space.intersect_ray(query)
+
+func _choose_prey(space: PhysicsDirectSpaceState3D) -> void:
+	var candidate: Node3D = null
+	var best = 12.0
+	var player_distance = global_position.distance_to(target.global_position)
+	if player_distance<best:
+		var hit = _sight_hit(space,target)
+		if hit.is_empty() or (player_distance<5.0 and hit.collider.has_meta("defense_key")):
+			candidate = target
+			best = player_distance
+	if candidate!=target or best>4.0:
+		for animal in get_tree().get_nodes_in_group("animals"):
+			if animal.is_queued_for_deletion():
+				continue
+			var distance = global_position.distance_to(animal.global_position)
+			if distance>=minf(best,7.0):
+				continue
+			var hit = _sight_hit(space,animal)
+			if hit.is_empty() or (distance<5.0 and hit.collider.has_meta("defense_key")):
+				candidate = animal
+				best = distance
+	if candidate!=null:
+		if candidate!=prey:
+			memory = 0.0
+		prey = candidate
+	elif not is_instance_valid(prey) or prey.is_queued_for_deletion() or memory<=0.0:
+		prey = null

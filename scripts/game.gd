@@ -23,6 +23,7 @@ var inventory_panel: PanelContainer
 var pending_clicks: Array[Vector2] = []
 var herd: Array = []
 var herd_timer = 0.0
+var base_spawn_left = 70.0
 var cooking_selection = 0
 var hud_animals: Label
 var crop_selection = 0
@@ -98,7 +99,7 @@ func _setup_input() -> void:
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
 		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
-		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB]
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -125,6 +126,8 @@ func _enter_zone(base: bool) -> void:
 		zone.queue_free()
 	pending_clicks.clear()
 	in_base = base
+	if base:
+		base_spawn_left = rng.randf_range(55.0,85.0)
 	zone = Zone.new()
 	zone.name = "Region"
 	add_child(zone)
@@ -138,6 +141,7 @@ func _enter_zone(base: bool) -> void:
 		building = Building.new()
 		zone.add_child(building)
 		building.restore(structures)
+		building.defense_changed.connect(_defense_changed)
 		for record in building.records:
 			var pos = building.position_of(record)
 			zone.spawn_exclusions.append(Vector2(pos.x,pos.z))
@@ -167,6 +171,10 @@ func _process(delta: float) -> void:
 		atmosphere.update_clock(elapsed,weather.cover,weather.rain)
 		zone.update_fog(atmosphere.fog_color,atmosphere.daylight,weather.rain)
 	weather.visual_update(delta,atmosphere.daylight)
+	if in_base:
+		base_spawn_left -= delta
+		if base_spawn_left<=0.0:
+			base_spawn_left = rng.randf_range(55.0,85.0) if zone.reinforce_base(player,building,_take_damage) else 15.0
 	attack_time = maxf(0.0,attack_time-delta)
 	gather_time = maxf(0.0,gather_time-delta)
 	if reload_left>0.0:
@@ -228,6 +236,8 @@ func _process(delta: float) -> void:
 		place_build()
 	if Input.is_action_just_pressed("door"):
 		open_door()
+	if Input.is_action_just_pressed("repair"):
+		repair_structure()
 	for tool in ["axe","pickaxe","spear"]:
 		if Input.is_action_just_pressed("craft_"+tool):
 			craft(tool)
@@ -303,6 +313,11 @@ func click_world(screen: Vector2) -> void:
 	var obj = hit.collider
 	if obj is Area3D and obj.is_in_group("resource_picker"):
 		obj = obj.get_parent()
+	if obj.has_meta("defense_key") and is_instance_valid(building):
+		var record = building.defense_record(str(obj.get_meta("defense_key")))
+		if not record.is_empty():
+			_notice(Building.NAMES[record.kind]+" • %d/%d • 4 repara" % [record.hp,Building.RESISTANCE[record.kind]])
+		return
 	if obj.is_in_group("resources"):
 		gather(obj)
 	elif obj.is_in_group("zombies") or obj.is_in_group("animals"):
@@ -539,7 +554,17 @@ func _spawn_animal(record: Dictionary,domestic: bool) -> void:
 	animal.target = player
 	animal.juvenile = elapsed<float(record.adult_at)
 	animal.position = Vector3(float(record.x),zone.height_at(float(record.x),float(record.z))+0.1,float(record.z))
+	animal.died.connect(_animal_died)
 	zone.add_child(animal)
+
+func _animal_died(record: Dictionary,domestic: bool) -> void:
+	if domestic:
+		for i in range(herd.size()-1,-1,-1):
+			if is_same(herd[i],record):
+				herd.remove_at(i)
+				break
+		_notice("Um animal da criação foi perdido.")
+		save_game()
 
 func _place_herd() -> void:
 	if not in_base:
@@ -864,6 +889,25 @@ func open_door() -> void:
 	else:
 		_notice("Aproxime-se de uma porta ou portão e mantenha a passagem livre.")
 
+func _defense_changed(kind: String,destroyed: bool) -> void:
+	if destroyed:
+		_notice(Building.NAMES[kind]+" destruída pelos zumbis!")
+		save_game()
+
+func repair_structure() -> void:
+	if not is_instance_valid(building):
+		_notice("Reparos disponíveis na base.")
+		return
+	var record = building.nearest_defense(player,true)
+	if record.is_empty():
+		_notice("Nenhuma estrutura danificada ao alcance.")
+		return
+	if building.repair_defense(building.key_of(record),player,bag):
+		_notice(Building.NAMES[record.kind]+" reparada: %d/%d" % [record.hp,Building.RESISTANCE[record.kind]])
+		save_game()
+	else:
+		_notice("O reparo precisa de 1 madeira.")
+
 func save_game() -> void:
 	if testing:
 		return
@@ -971,7 +1015,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.12"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.13"
 	hud_clock = _label(info,16)
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
@@ -1025,6 +1069,7 @@ func _make_hud() -> void:
 	_button(build_buttons,"1 • Machado",func(): craft("axe"))
 	_button(build_buttons,"2 • Picareta",func(): craft("pickaxe"))
 	_button(build_buttons,"3 • Lança",func(): craft("spear"))
+	_button(build_buttons,"4 • Reparar",repair_structure)
 	var farm_buttons = GridContainer.new()
 	farm_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	farm_buttons.columns = 6
@@ -1085,6 +1130,11 @@ func _update_hud() -> void:
 		var kind = Building.TYPES[building.selection]
 		hud_hint.text = "Construir: "+Building.NAMES[kind]+" | Custo: "+str(Building.COSTS[kind])+" | "+("Livre" if building.allowed else "Bloqueado")
 		return
+	if is_instance_valid(building):
+		var damaged = building.nearest_defense(player,true)
+		if not damaged.is_empty():
+			hud_hint.text = Building.NAMES[damaged.kind]+" %d/%d | 4: reparar (1 madeira)" % [damaged.hp,Building.RESISTANCE[damaged.kind]]
+			return
 	var resource = _nearest("resources",3.0)
 	if resource != null:
 		hud_hint.text = "Perto: "+_resource_name(str(resource.record["kind"]))

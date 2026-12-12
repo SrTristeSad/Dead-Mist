@@ -1,6 +1,9 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+signal died(record: Dictionary, domestic: bool)
+var threat: Node3D
+var threat_timer = 0.0
 var record: Dictionary
 var domestic = false
 var target: Node3D
@@ -81,7 +84,27 @@ func _physics_process(delta: float) -> void:
 	var direction = Vector3.ZERO
 	var speed = 0.85
 	fleeing = false
-	if not domestic and is_instance_valid(target):
+	threat_timer -= delta
+	if threat_timer<=0.0:
+		threat_timer = 0.35
+		threat = null
+		var nearest = 5.0
+		for zombie in get_tree().get_nodes_in_group("zombies"):
+			var distance = global_position.distance_to(zombie.global_position)
+			if distance>=nearest:
+				continue
+			var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*0.4,zombie.global_position+Vector3.UP*0.85,1)
+			if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+				nearest = distance
+				threat = zombie
+	if is_instance_valid(threat) and threat.is_in_group("zombies"):
+		var away = global_position-threat.global_position
+		away.y = 0.0
+		if away.length()>0.05 and away.length()<6.0:
+			direction = away.normalized()
+			speed = 3.5 if record.kind=="rabbit" else 2.8
+			fleeing = true
+	if not fleeing and not domestic and is_instance_valid(target):
 		var away = position-target.position
 		away.y = 0.0
 		if away.length()<5.0 and away.length()>0.05:
@@ -100,7 +123,7 @@ func _physics_process(delta: float) -> void:
 	from_home.y = 0.0
 	if Vector2(position.x,position.z).length()>30.0:
 		direction = -Vector3(position.x,0,position.z).normalized()
-	elif domestic and from_home.length()>3.0:
+	elif domestic and not fleeing and from_home.length()>3.0:
 		direction = -from_home.normalized()
 	elif not domestic and not fleeing and from_home.length()>9.0:
 		direction = -from_home.normalized()
@@ -118,9 +141,12 @@ func _physics_process(delta: float) -> void:
 		legs[i].rotation.x = sin(phase+i*PI)*0.55
 
 func hit(damage: int) -> bool:
+	if is_queued_for_deletion():
+		return false
 	record.hp = int(record.get("hp",2))-damage
 	if int(record.hp)<=0:
 		remove_from_group("animals")
+		died.emit(record,domestic)
 		queue_free()
 		return true
 	return false

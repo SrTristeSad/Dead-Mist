@@ -2,6 +2,9 @@ extends Node3D
 
 const Art = preload("res://scripts/art.gd")
 const CELL = 3.0
+signal defense_changed(kind: String, destroyed: bool)
+const RESISTANCE = {"wall":90,"door":65,"fence":45,"gate":55}
+const REPAIR_AMOUNT = 25
 const Farm = preload("res://scripts/farm.gd")
 const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch"]
 const EDGES = ["wall","door","fence","gate"]
@@ -128,6 +131,13 @@ func _solid(parent: Node3D,size: Vector3,at: Vector3) -> void:
 	var body = StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
+	var owner_node = parent
+	while owner_node!=self and owner_node!=null:
+		if owner_node.has_meta("defense_key"):
+			body.set_meta("defense_key",owner_node.get_meta("defense_key"))
+			body.set_meta("defense_owner",self)
+			break
+		owner_node = owner_node.get_parent()
 	parent.add_child(body)
 	var shape = BoxShape3D.new()
 	shape.size = size
@@ -143,6 +153,19 @@ func _spawn(r: Dictionary) -> void:
 		node.rotation.y = float(r.facing)*PI/2.0
 	add_child(node)
 	nodes[key_of(r)] = node
+	if RESISTANCE.has(r.kind):
+		r["hp"] = clampi(int(r.get("hp",RESISTANCE[r.kind])),1,int(RESISTANCE[r.kind]))
+		node.set_meta("defense_key",key_of(r))
+		var label = Label3D.new()
+		label.name = "Integrity"
+		label.position.y = 2.85 if r.kind in ["wall","door"] else 1.62
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 30
+		label.pixel_size = 0.009
+		label.outline_size = 6
+		label.modulate = Color("#f0c293")
+		node.add_child(label)
+		_update_integrity(r)
 	var wood = Color("#786044")
 	if r.kind=="torch":
 		_spawn_torch(node,wood)
@@ -301,3 +324,64 @@ func _spawn_torch(node: Node3D,wood: Color) -> void:
 	light.omni_attenuation = 1.4
 	flame.add_child(light)
 	_solid(node,Vector3(0.30,1.5,0.30),Vector3(0,0.75,0))
+
+func defense_record(key: String) -> Dictionary:
+	for record in records:
+		if RESISTANCE.has(record.kind) and key_of(record)==key:
+			return record
+	return {}
+
+func _update_integrity(record: Dictionary) -> void:
+	var node = nodes.get(key_of(record))
+	if not is_instance_valid(node):
+		return
+	var label = node.get_node_or_null("Integrity")
+	if label!=null:
+		var hp = int(record.hp)
+		var maximum = int(RESISTANCE[record.kind])
+		label.text = "%d/%d" % [hp,maximum]
+		label.visible = hp<maximum
+
+func damage_defense(key: String,amount: int) -> bool:
+	var record = defense_record(key)
+	if record.is_empty() or amount<=0:
+		return false
+	record.hp = maxi(0,int(record.hp)-amount)
+	var broken = int(record.hp)==0
+	if broken:
+		var node = nodes.get(key)
+		nodes.erase(key)
+		records.erase(record)
+		if is_instance_valid(node):
+			remove_child(node)
+			node.queue_free()
+	else:
+		_update_integrity(record)
+	defense_changed.emit(str(record.kind),broken)
+	return true
+
+func nearest_defense(player: Node3D,damaged_only: bool = false) -> Dictionary:
+	var nearest: Dictionary = {}
+	var best = 3.2
+	for record in records:
+		if not RESISTANCE.has(record.kind):
+			continue
+		if damaged_only and int(record.hp)>=int(RESISTANCE[record.kind]):
+			continue
+		var d = position_of(record).distance_to(player.position)
+		if d<best:
+			best = d
+			nearest = record
+	return nearest
+
+func repair_defense(key: String,player: Node3D,bag: Dictionary) -> bool:
+	var record = defense_record(key)
+	if record.is_empty() or position_of(record).distance_to(player.position)>3.2:
+		return false
+	var maximum = int(RESISTANCE[record.kind])
+	if int(record.hp)>=maximum or int(bag.get("wood",0))<1:
+		return false
+	bag["wood"] = int(bag["wood"])-1
+	record.hp = mini(maximum,int(record.hp)+REPAIR_AMOUNT)
+	_update_integrity(record)
+	return true
