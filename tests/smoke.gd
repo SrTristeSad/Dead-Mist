@@ -308,6 +308,33 @@ func _run() -> void:
 	game._enter_zone(true)
 	if not is_instance_valid(game.parked_quad) or not game.quad_data.owned:
 		failures.append("Quad base persistence")
+	# Archery ammo, crafting and equipped model availability.
+	var ArcheryScript = load("res://scripts/archery.gd")
+	var archery_bag = {"wood":2,"stone":1,"iron":1,"arrow":0,"bolt":0}
+	if not ArcheryScript.craft_ammo("arrow",archery_bag) or archery_bag.arrow!=5 or archery_bag.wood!=1:
+		failures.append("Arrow crafting")
+	if not ArcheryScript.craft_ammo("bolt",archery_bag) or archery_bag.bolt!=5 or archery_bag.wood!=0:
+		failures.append("Bolt crafting")
+	if ArcheryScript.craft_ammo("arrow",archery_bag) or not ArcheryScript.take_ammo("bow",archery_bag,0) or archery_bag.arrow!=4:
+		failures.append("Archery ammo validation")
+	if ArcheryScript.take_ammo("crossbow",archery_bag,0) or not ArcheryScript.take_ammo("crossbow",archery_bag,1):
+		failures.append("Crossbow requires loaded bolt")
+	game.bag.wood = 20
+	game.bag.stone = 10
+	game.bag.iron = 10
+	game.craft("bow")
+	if game.bag.bow!=1 or game.equipped!="bow" or game.player.hand_item.get_child_count()==0:
+		failures.append("Bow equipment")
+	game.craft("crossbow")
+	game.bag.bolt = 2
+	game.attack_time = 0.0
+	game.gather_time = 0.0
+	game.reload_weapon()
+	if game.bag.crossbow!=1 or game.equipped!="crossbow" or game.reload_left<=0.0:
+		failures.append("Crossbow crafting/reload")
+	game.equip_item("hands")
+	if game.reload_left!=0.0:
+		failures.append("Cancel crossbow reload")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

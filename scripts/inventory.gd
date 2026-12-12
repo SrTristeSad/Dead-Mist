@@ -7,7 +7,7 @@ var quantities: Dictionary = {}
 var status: Label
 var signature = ""
 
-func setup(equip_callback: Callable,close_callback: Callable) -> void:
+func setup(equip_callback: Callable,close_callback: Callable,craft_callback: Callable,ammo_callback: Callable) -> void:
 	var margin = MarginContainer.new()
 	for side in ["top","bottom","left","right"]:
 		margin.add_theme_constant_override("margin_"+side,10)
@@ -51,10 +51,20 @@ func setup(equip_callback: Callable,close_callback: Callable) -> void:
 		button.pressed.connect(equip_callback.bind(item))
 		layout.add_child(button)
 		buttons[item] = button
+	var recipes = GridContainer.new()
+	recipes.columns = 2
+	layout.add_child(recipes)
+	for entry in [["Arco: 6 mad. + 2 ped.","bow"],["Besta: 8 mad. + 5 ferro","crossbow"],["5 flechas: 1 mad. + 1 ped.","arrow"],["5 virotes: 1 mad. + 1 ferro","bolt"]]:
+		var button = Button.new()
+		button.text = entry[0]
+		button.add_theme_font_size_override("font_size",12)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(craft_callback.bind(entry[1]) if entry[1] in ["bow","crossbow"] else ammo_callback.bind(entry[1]))
+		recipes.add_child(button)
 	visible = false
 
-func refresh(bag: Dictionary,wear: Dictionary,equipped: String,loaded: int) -> void:
-	var next_signature = str([bag,wear,equipped,loaded])
+func refresh(bag: Dictionary,wear: Dictionary,equipped: String,loaded: int,crossbow_loaded: int = 0) -> void:
+	var next_signature = str([bag,wear,equipped,loaded,crossbow_loaded])
 	if signature==next_signature:
 		return
 	signature = next_signature
@@ -69,5 +79,7 @@ func refresh(bag: Dictionary,wear: Dictionary,equipped: String,loaded: int) -> v
 			detail = "  %d/%d" % [int(wear.get(item,0)),Equipment.DURABILITY[item]]
 		elif item=="pistol" and owned:
 			detail = "  %d/%d" % [loaded,Equipment.MAGAZINE]
+		if item=="crossbow" and owned:
+			detail += " • %d/1" % crossbow_loaded
 		button.text = ("✓ " if equipped==item else "")+Equipment.NAMES[item]+detail
 		button.disabled = not owned

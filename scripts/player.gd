@@ -3,6 +3,7 @@ extends CharacterBody3D
 const Art = preload("res://scripts/art.gd")
 const Models = preload("res://scripts/models.gd")
 const Quad = preload("res://scripts/quad.gd")
+const Archery = preload("res://scripts/archery.gd")
 var driving = false
 var drive_fuel = 0.0
 var distance_driven = 0.0
@@ -79,11 +80,13 @@ func _physics_process(delta: float) -> void:
 		var progress = clampf(1.0-action_left/action_duration,0.0,1.0)
 		var swing = sin(progress*PI)
 		var angle = 0.4+1.75*swing
-		if action_kind=="shoot":
+		if action_kind in ["shoot","archery"]:
 			angle = 1.57-0.28*swing
 		elif action_kind=="thrust":
 			angle = 0.65+0.95*swing
 		limbs["arm_1"].rotation.x = angle
+		if action_kind=="archery":
+			limbs["arm_-1"].rotation.x = 1.15
 		action_left = maxf(0.0,action_left-delta)
 	if is_instance_valid(synty_skeleton):
 		var action = sin(clampf(1.0-action_left/action_duration,0.0,1.0)*PI) if action_left>0.0 else 0.0
@@ -120,12 +123,18 @@ func set_equipment(item: String) -> void:
 	for child in hand_item.get_children():
 		hand_item.remove_child(child)
 		child.queue_free()
-	Art.equipment(hand_item,item)
+	if item in Archery.WEAPONS:
+		Archery.weapon(hand_item,item)
+	else:
+		Art.equipment(hand_item,item)
 	if is_instance_valid(synty_grip):
 		for child in synty_grip.get_children():
 			synty_grip.remove_child(child)
 			child.queue_free()
-		Art.equipment(synty_grip,item)
+		if item in Archery.WEAPONS:
+			Archery.weapon(synty_grip,item)
+		else:
+			Art.equipment(synty_grip,item)
 	_update_model_visibility()
 
 func _update_model_visibility() -> void:

@@ -11,6 +11,9 @@ const Inventory = preload("res://scripts/inventory.gd")
 const Atmosphere = preload("res://scripts/atmosphere.gd")
 const Weather = preload("res://scripts/weather.gd")
 const Quad = preload("res://scripts/quad.gd")
+const Archery = preload("res://scripts/archery.gd")
+const ArrowProjectile = preload("res://scripts/arrow_projectile.gd")
+var crossbow_loaded = 0
 const ParkedQuad = preload("res://scripts/parked_quad.gd")
 var quad_data = Quad.default_data()
 var parked_quad: Node3D
@@ -36,8 +39,8 @@ var crop_selection = 0
 var storage_selection = 0
 var hud_food: Label
 var hud_station: Label
-const RECIPES = {"axe":{"wood":3,"stone":2},"pickaxe":{"wood":3,"stone":3},"spear":{"wood":4,"iron":2}}
-const TOOL_NAMES = {"axe":"Machado","pickaxe":"Picareta","spear":"Lança"}
+const RECIPES = {"axe":{"wood":3,"stone":2},"pickaxe":{"wood":3,"stone":3},"spear":{"wood":4,"iron":2},"bow":{"wood":6,"stone":2},"crossbow":{"wood":8,"iron":5}}
+const TOOL_NAMES = {"axe":"Machado","pickaxe":"Picareta","spear":"Lança","bow":"Arco","crossbow":"Besta"}
 var structures: Array = []
 var building: Node3D
 var hud_tools: Label
@@ -55,7 +58,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0,"fuel":0}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0,"fuel":0,"bow":0,"crossbow":0,"arrow":0,"bolt":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -194,7 +197,13 @@ func _process(delta: float) -> void:
 	gather_time = maxf(0.0,gather_time-delta)
 	if reload_left>0.0:
 		reload_left = maxf(0.0,reload_left-delta)
-		if reload_left<=0.0 and equipped=="pistol":
+		if reload_left<=0.0 and equipped=="crossbow":
+			if crossbow_loaded==0 and int(bag.bolt)>0:
+				bag.bolt -= 1
+				crossbow_loaded = 1
+				_notice("Besta carregada.")
+				save_game()
+		elif reload_left<=0.0 and equipped=="pistol":
 			var amount = Equipment.reload_amount(loaded,int(bag["ammo"]))
 			loaded += amount
 			_add_item("ammo",-amount)
@@ -358,7 +367,7 @@ func click_world(screen: Vector2) -> void:
 		attack(obj)
 	else:
 		# Empty terrain: face cursor and swing, without snapping to an unrelated target.
-		if equipped!="pistol" and attack_time<=0.0 and gather_time<=0.0 and reload_left<=0.0:
+		if not equipped in ["pistol","bow","crossbow"] and attack_time<=0.0 and gather_time<=0.0 and reload_left<=0.0:
 			attack_time = Equipment.cooldown(equipped)
 			player.perform_action("swing",hit.position,0.32)
 
@@ -487,7 +496,16 @@ func _wear_tool(item: String) -> void:
 		_notice(Equipment.NAMES[item]+" quebrou.")
 
 func reload_weapon() -> void:
-	if equipped!="pistol" or reload_left>0.0 or attack_time>0.0 or gather_time>0.0:
+	if player.driving or reload_left>0.0 or attack_time>0.0 or gather_time>0.0:
+		return
+	if equipped=="crossbow":
+		if crossbow_loaded>0 or int(bag.bolt)<=0:
+			_notice("Besta carregada ou sem virotes.")
+			return
+		reload_left = 1.8
+		_notice("Carregando a besta...")
+		return
+	if equipped!="pistol":
 		return
 	if Equipment.reload_amount(loaded,int(bag["ammo"]))<=0:
 		_notice("Sem munição reserva ou carregador cheio.")
@@ -498,7 +516,7 @@ func reload_weapon() -> void:
 func toggle_inventory() -> void:
 	inventory_panel.visible = not inventory_panel.visible
 	if inventory_panel.visible:
-		inventory_panel.refresh(bag,wear,equipped,loaded)
+		inventory_panel.refresh(bag,wear,equipped,loaded,crossbow_loaded)
 
 func _target_clear(obj: Node3D) -> bool:
 	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.9,obj.global_position+Vector3.UP*(0.45 if obj.is_in_group("animals") else 1.0),1)
@@ -526,8 +544,15 @@ func attack(selected: Node3D = null) -> void:
 	if attack_time>0.0 or gather_time>0.0 or reload_left>0.0:
 		return
 	var item = equipped
-	var ranged = item=="pistol"
-	if ranged and loaded<=0:
+	var archery = item in Archery.WEAPONS
+	var ranged = item=="pistol" or archery
+	if item=="bow" and int(bag.arrow)<=0:
+		_notice("Sem flechas. Fabrique na mochila.")
+		return
+	if item=="crossbow" and crossbow_loaded<=0:
+		_notice("Besta vazia. Y carrega.")
+		return
+	if item=="pistol" and loaded<=0:
 		_notice("Sem munição na arma. Y recarrega.")
 		return
 	var enemy = selected if is_instance_valid(selected) else _combat_target(Equipment.reach(item))
@@ -549,14 +574,38 @@ func attack(selected: Node3D = null) -> void:
 		if enemy==null:
 			_notice("Nenhum alvo visível ao alcance.")
 			return
-		loaded -= 1
+		if item=="pistol":
+			loaded -= 1
+		elif not Archery.take_ammo(item,bag,crossbow_loaded):
+			return
+		elif item=="crossbow":
+			crossbow_loaded = 0
 	attack_time = Equipment.cooldown(item)
-	player.perform_action("shoot" if ranged else ("thrust" if item=="spear" else "swing"),aim,0.30 if ranged else 0.38)
+	player.perform_action("archery" if archery else ("shoot" if ranged else ("thrust" if item=="spear" else "swing")),aim,0.42 if archery else (0.30 if ranged else 0.38))
 	if enemy==null:
 		_notice("Nenhum alvo ao alcance.")
 		return
+	if archery:
+		var shot = ArrowProjectile.new()
+		zone.add_child(shot)
+		shot.impacted.connect(_projectile_hit)
+		var shot_origin = player.global_position+Vector3.UP*1.1
+		var shot_aim = enemy.global_position+Vector3.UP*(0.40 if enemy.is_in_group("animals") else 0.95)
+		shot.launch(shot_origin,shot_aim,item,Equipment.reach(item),Equipment.damage(item))
+		_wear_tool(item)
+		if item=="crossbow" and not Equipment.available(item,bag):
+			crossbow_loaded = 0
+		save_game()
+		return
+	_projectile_hit(enemy,Equipment.damage(item))
+	_wear_tool(item)
+	save_game()
+
+func _projectile_hit(enemy: Node3D,damage: int) -> void:
+	if not is_instance_valid(enemy) or enemy.is_queued_for_deletion():
+		return
 	var is_animal = enemy.is_in_group("animals")
-	var killed = enemy.hit(Equipment.damage(item))
+	var killed = enemy.hit(damage)
 	if is_animal:
 		if killed:
 			_add_item("raw_meat",1 if enemy.record.kind=="chicken" else 2)
@@ -565,7 +614,6 @@ func attack(selected: Node3D = null) -> void:
 			_notice("Animal atingido.")
 	else:
 		_notice("Zumbi eliminado." if killed else "Golpe acertou o zumbi.")
-	_wear_tool(item)
 	save_game()
 
 func _spawn_wildlife() -> void:
@@ -902,6 +950,16 @@ func transfer_storage(depositing: bool) -> void:
 	_notice(("%d guardados: " if depositing else "%d retirados: ")%amount+Farm.NAMES[item])
 	save_game()
 
+func craft_ammo(item: String) -> void:
+	if player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
+	if Archery.craft_ammo(item,bag):
+		_notice("+%d %s" % [Archery.AMMO_BATCH,Equipment.NAMES[item]])
+		save_game()
+	else:
+		_notice("Recursos insuficientes.")
+
 func craft(tool: String) -> void:
 	if is_instance_valid(player) and player.driving:
 		_notice("Desça do quadriciclo primeiro.")
@@ -995,7 +1053,7 @@ func save_game() -> void:
 	if player.driving or not quad_in_base:
 		saved_quad.x = 3.2
 		saved_quad.z = 0.0
-	var payload = {"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
+	var payload = {"crossbow_loaded":crossbow_loaded,"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -1035,6 +1093,7 @@ func _load_game() -> void:
 		wear = saved_wear
 	equipped = str(data.get("equipment","hands"))
 	loaded = clampi(int(data.get("loaded",0)),0,Equipment.MAGAZINE) if int(bag["pistol"])>0 else 0
+	crossbow_loaded = clampi(int(data.get("crossbow_loaded",0)),0,1) if int(bag.crossbow)>0 else 0
 	health = clampf(float(data.get("health",100)),1.0,100.0)
 	hunger = clampf(float(data.get("hunger",100)),0.0,100.0)
 	thirst = clampf(float(data.get("thirst",100)),0.0,100.0)
@@ -1098,7 +1157,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.14"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.15"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1178,7 +1237,7 @@ func _make_hud() -> void:
 	inventory_panel.offset_left = -410
 	inventory_panel.offset_right = -20
 	inventory_panel.offset_top = 16
-	inventory_panel.setup(equip_item,toggle_inventory)
+	inventory_panel.setup(equip_item,toggle_inventory,craft,craft_ammo)
 
 func _update_hud() -> void:
 	hud_quad.text = "Quadriciclo: %d%% combustível | Reserva: %d | %s" % [int(quad_data.fuel),bag.fuel,"5 descer • 6 abastecer" if player.driving else "5 montar"] if quad_data.owned else "Quadriciclo: procure um abandonado • 5 ferros para recuperar"
@@ -1192,8 +1251,14 @@ func _update_hud() -> void:
 		hud_tools.text += " | Munição %d/%d + %d" % [loaded,Equipment.MAGAZINE,bag["ammo"]]
 		if reload_left>0.0:
 			hud_tools.text += " | Recarregando"
+	if equipped=="bow":
+		hud_tools.text += " | Flechas %d" % int(bag.arrow)
+	elif equipped=="crossbow":
+		hud_tools.text += " | Virotes %d/1 + %d" % [crossbow_loaded,bag.bolt]
+		if reload_left>0.0:
+			hud_tools.text += " | Carregando"
 	if inventory_panel.visible:
-		inventory_panel.refresh(bag,wear,equipped,loaded)
+		inventory_panel.refresh(bag,wear,equipped,loaded,crossbow_loaded)
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
 	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
 	var nearby = _near_animal(3.0)

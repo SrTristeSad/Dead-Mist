@@ -1,11 +1,11 @@
 extends RefCounted
 
-const ITEMS = ["hands","axe","pickaxe","spear","pistol"]
-const NAMES = {"hands":"Mãos","axe":"Machado","pickaxe":"Picareta","spear":"Lança","pistol":"Pistola","ammo":"Munição"}
-const DURABILITY = {"axe":40,"pickaxe":40,"spear":35}
-const DAMAGE = {"hands":1,"axe":2,"pickaxe":2,"spear":2,"pistol":3}
-const RANGE = {"hands":1.8,"axe":2.1,"pickaxe":2.1,"spear":2.8,"pistol":15.0}
-const COOLDOWN = {"hands":0.48,"axe":0.65,"pickaxe":0.75,"spear":0.55,"pistol":0.65}
+const ITEMS = ["hands","axe","pickaxe","spear","bow","crossbow","pistol"]
+const NAMES = {"hands":"Mãos","axe":"Machado","pickaxe":"Picareta","spear":"Lança","pistol":"Pistola","ammo":"Munição","bow":"Arco","crossbow":"Besta","arrow":"Flechas","bolt":"Virotes"}
+const DURABILITY = {"axe":40,"pickaxe":40,"spear":35,"bow":45,"crossbow":65}
+const DAMAGE = {"hands":1,"axe":2,"pickaxe":2,"spear":2,"pistol":3,"bow":2,"crossbow":3}
+const RANGE = {"hands":1.8,"axe":2.1,"pickaxe":2.1,"spear":2.8,"pistol":15.0,"bow":12.0,"crossbow":16.0}
+const COOLDOWN = {"hands":0.48,"axe":0.65,"pickaxe":0.75,"spear":0.55,"pistol":0.65,"bow":0.95,"crossbow":1.1}
 const MAGAZINE = 6
 
 static func available(item: String,bag: Dictionary) -> bool:
