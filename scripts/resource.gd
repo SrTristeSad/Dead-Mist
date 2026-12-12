@@ -1,0 +1,61 @@
+extends StaticBody3D
+
+const Art = preload("res://scripts/art.gd")
+const TREE_TIME = 100.0
+var record: Dictionary
+var stage = -1
+var visuals: Node3D
+var hitbox: CollisionShape3D
+
+func _ready() -> void:
+	add_to_group("resources")
+	collision_layer = 1
+	collision_mask = 0
+	visuals = Node3D.new()
+	add_child(visuals)
+	hitbox = CollisionShape3D.new()
+	add_child(hitbox)
+
+func refresh(now: float) -> void:
+	var kind = str(record.get("kind","tree"))
+	var new_stage = 3
+	if kind == "tree" and record.has("planted"):
+		var age = now-float(record["planted"])
+		if record.get("watered",false):
+			age += maxf(0.0,now-float(record.get("water_time",now)))*0.18
+		new_stage = clampi(int(floor(age/(TREE_TIME/3.0))),0,3)
+	if stage == new_stage:
+		return
+	stage = new_stage
+	for child in visuals.get_children():
+		visuals.remove_child(child)
+		child.queue_free()
+	hitbox.set_deferred("disabled",true)
+	if kind == "tree":
+		var size = [0.10,0.34,0.70,1.0][stage]
+		Art.cylinder(visuals,0.27*size,0.18*size,2.2*size,Color("#67503b"),Vector3(0,1.1*size,0))
+		Art.cylinder(visuals,1.45*size,0.0,2.5*size,Color("#3c634b"),Vector3(0,2.5*size,0))
+		Art.cylinder(visuals,1.15*size,0.0,2.15*size,Color("#537655"),Vector3(0,3.5*size,0))
+		if stage >= 2:
+			_set_collider(0.32*size,2.2*size)
+	elif kind == "berries":
+		Art.rock(visuals,Vector3(1.3,0.85,1.15),Color("#64794a"),Vector3(0,0.44,0))
+		for n in range(5):
+			var a = n*TAU/5
+			Art.rock(visuals,Vector3(0.16,0.16,0.16),Color("#a4473d"),Vector3(cos(a)*0.43,0.72,sin(a)*0.43))
+	elif kind == "water":
+		Art.cylinder(visuals,0.18,0.18,0.55,Color("#588f9c"),Vector3(0,0.28,0))
+		Art.cylinder(visuals,0.10,0.10,0.08,Color("#d5d8c9"),Vector3(0,0.59,0))
+	else:
+		var color = Color("#626e73") if kind == "iron" else Color("#888b7d")
+		Art.rock(visuals,Vector3(1.4,1.0,1.2),color,Vector3(0,0.46,0))
+		Art.rock(visuals,Vector3(0.7,0.65,0.8),color.lightened(0.12),Vector3(0.55,0.28,0.15))
+		_set_collider(0.68,1.0)
+
+func _set_collider(radius: float, height: float) -> void:
+	var shape = CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	hitbox.set_deferred("shape",shape)
+	hitbox.set_deferred("position",Vector3(0,height*0.5,0))
+	hitbox.set_deferred("disabled",false)
