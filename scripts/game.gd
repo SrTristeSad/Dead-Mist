@@ -63,7 +63,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0,"fuel":0,"bow":0,"crossbow":0,"arrow":0,"bolt":0}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0,"fuel":0,"bow":0,"crossbow":0,"arrow":0,"bolt":0,"milk":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -644,7 +644,7 @@ func _projectile_hit(enemy: Node3D,damage: int) -> void:
 	var killed = enemy.hit(damage)
 	if is_animal:
 		if killed:
-			_add_item("raw_meat",1 if enemy.record.kind=="chicken" else 2)
+			_add_item("raw_meat",int({"chicken":1,"rabbit":2,"pig":5,"cow":7}.get(enemy.record.kind,1)))
 			_notice("Caça coletada. Asse a carne.")
 		else:
 			_notice("Animal atingido.")
@@ -665,7 +665,8 @@ func _spawn_wildlife() -> void:
 				break
 		if occupied:
 			continue
-		var kind = Herd.SPECIES[zone.rng.randi_range(0,Herd.SPECIES.size()-1)]
+		var roll = zone.rng.randf()
+		var kind = "chicken" if roll<0.40 else ("rabbit" if roll<0.75 else ("pig" if roll<0.90 else "cow"))
 		var record = Herd.make(kind,zone.rng.randf()<0.5,elapsed)
 		record["x"] = p.x
 		record["z"] = p.y
@@ -764,12 +765,12 @@ func animal_action() -> void:
 			_notice("Animal alimentado por 180 segundos.")
 			save_game()
 		else:
-			_notice("Já alimentado ou falta "+("cenoura." if record.kind=="rabbit" else "frutos."))
+			_notice("Já alimentado ou falta "+Farm.NAMES[Herd.food_for(str(record.kind))]+".")
 		return
 	if herd.size()>=Herd.LIMIT:
 		_notice("Criação cheia (12 animais).")
 		return
-	var food = "carrot" if record.kind=="rabbit" else "berries"
+	var food = Herd.food_for(str(record.kind))
 	if int(bag[food])<1:
 		_notice("Precisa de "+Farm.NAMES[food]+" para capturar.")
 		return
@@ -784,27 +785,27 @@ func collect_eggs() -> void:
 	if is_instance_valid(player) and player.driving:
 		_notice("Desça do quadriciclo primeiro.")
 		return
-	var animal = _near_animal(3.0,true)
-	if animal==null or not _animal_reachable(animal):
-		_notice("Aproxime-se de uma galinha doméstica.")
-		return
-	# If another domestic animal is closer, still allow collecting the nearest hen.
 	var best = 3.0
-	var hen: Node3D = null
+	var producer: Node3D = null
 	for candidate in get_tree().get_nodes_in_group("animals"):
-		if not candidate.domestic or candidate.record.kind!="chicken" or not candidate.record.female:
+		if not candidate.domestic or not candidate.record.female:
 			continue
-		var d = player.position.distance_to(candidate.position)
-		if d<best and _animal_reachable(candidate):
-			best = d
-			hen = candidate
-	if hen==null or int(hen.record.eggs)<=0:
-		_notice("Não há ovos prontos por perto.")
+		var product = "eggs" if candidate.record.kind=="chicken" else ("milk" if candidate.record.kind=="cow" else "")
+		if product=="" or int(candidate.record.get(product,0))<=0:
+			continue
+		var distance = player.position.distance_to(candidate.position)
+		if distance<best and _animal_reachable(candidate):
+			best = distance
+			producer = candidate
+	if producer==null:
+		_notice("Nenhum ovo ou leite pronto por perto.")
 		return
-	var count = int(hen.record.eggs)
-	hen.record.eggs = 0
-	_add_item("egg",count)
-	_notice("+%d ovos" % count)
+	var field = "eggs" if producer.record.kind=="chicken" else "milk"
+	var item = "egg" if field=="eggs" else "milk"
+	var amount = int(producer.record.get(field,0))
+	producer.record[field] = 0
+	_add_item(item,amount)
+	_notice("+%d %s" % [amount,Farm.NAMES[item]])
 	save_game()
 
 func _take_damage(amount: float) -> void:
@@ -877,11 +878,13 @@ func eat() -> void:
 		_notice("Você não está com fome.")
 		return
 	# Prefer a smaller meal when only a little hunger is missing.
-	var choices = ["carrot","berries","cooked_egg","cooked_potato","cooked_meat"] if hunger>82.0 else ["cooked_meat","cooked_potato","cooked_egg","berries","carrot"]
+	var choices = ["carrot","berries","milk","cooked_egg","cooked_potato","cooked_meat"] if hunger>82.0 else ["cooked_meat","cooked_potato","cooked_egg","milk","berries","carrot"]
 	for food in choices:
 		if int(bag[food])>0:
 			_add_item(food,-1)
 			hunger = minf(100.0,hunger+float(Farm.FOOD[food]))
+			if food=="milk":
+				thirst = minf(100.0,thirst+12.0)
 			_notice("Você comeu: "+Farm.NAMES[food])
 			save_game()
 			return
@@ -1198,7 +1201,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.18"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.19"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1269,7 +1272,7 @@ func _make_hud() -> void:
 	_button(farm_buttons,"J • Guardar",func(): transfer_storage(true))
 	_button(farm_buttons,"U • Retirar",func(): transfer_storage(false))
 	_button(farm_buttons,"M • Capturar / alimentar",animal_action)
-	_button(farm_buttons,"O • Ovos",collect_eggs)
+	_button(farm_buttons,"O • Ovos / leite",collect_eggs)
 	_button(farm_buttons,"I • Receita",next_cooking)
 	_button(farm_buttons,"Z • Equipar",next_equipment)
 	_button(farm_buttons,"Y • Recarregar",reload_weapon)
@@ -1307,7 +1310,7 @@ func _update_hud() -> void:
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
 	_refresh_feeder_panel()
 	_refresh_trough_panel()
-	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
+	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d | Leite %d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"],bag.milk]
 	var nearby = _near_animal(3.0)
 	if nearby!=null:
 		hud_animals.text += " | "+Herd.LABELS[nearby.record.kind]+(" ♀" if nearby.record.female else " ♂")+(" (criação)" if nearby.domestic else " (silvestre)")
@@ -1532,9 +1535,11 @@ func _make_feeder_panel(root: Control) -> void:
 	title.text = "COMEDOURO"
 	feeder_status = _label(layout,15)
 	var description = _label(layout,13)
-	description.text = "Galinhas: frutos | Coelhos: cenouras"
+	description.text = "Galinhas: frutos\nCoelhos e vacas: cenouras | Porcos: batatas"
 	_button(layout,"Guardar 5 frutos",_transfer_feed.bind("berries",true))
 	_button(layout,"Guardar 5 cenouras",_transfer_feed.bind("carrot",true))
+	_button(layout,"Guardar 5 batatas",_transfer_feed.bind("potato",true))
+	_button(layout,"Retirar 5 batatas",_transfer_feed.bind("potato",false))
 	_button(layout,"Retirar 5 frutos",_transfer_feed.bind("berries",false))
 	_button(layout,"Retirar 5 cenouras",_transfer_feed.bind("carrot",false))
 	_button(layout,"Definir lar do animal próximo",_assign_animal_home)
@@ -1575,7 +1580,7 @@ func _refresh_feeder_panel() -> void:
 		feeder_panel.visible = false
 		return
 	var stock = record.get("feed",{})
-	feeder_status.text = "Estoque: %d/%d\nFrutos: %d | Cenouras: %d\nMochila: %d frutos | %d cenouras" % [Herd.feeder_total(stock),Herd.FEEDER_CAPACITY,int(stock.get("berries",0)),int(stock.get("carrot",0)),bag.berries,bag.carrot]
+	feeder_status.text = "Estoque: %d/%d\nFrutos: %d | Cenouras: %d | Batatas: %d\nMochila: %d frutos | %d cenouras | %d batatas" % [Herd.feeder_total(stock),Herd.FEEDER_CAPACITY,int(stock.get("berries",0)),int(stock.get("carrot",0)),int(stock.get("potato",0)),bag.berries,bag.carrot,bag.potato]
 
 func _transfer_feed(food: String,deposit: bool) -> void:
 	var record = _accessible_feeder()

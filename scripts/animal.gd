@@ -1,6 +1,9 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+var animal_collider: CollisionShape3D
+var adult_radius = 0.32
+var adult_height = 0.64
 signal died(record: Dictionary, domestic: bool)
 var threat: Node3D
 var threat_timer = 0.0
@@ -25,19 +28,32 @@ func _ready() -> void:
 	home = position
 	heading = randf()*TAU
 	var col = CollisionShape3D.new()
-	var shape = SphereShape3D.new()
-	shape.radius = 0.32
+	animal_collider = col
+	if record.kind=="cow":
+		adult_radius = 0.62
+		adult_height = 1.55
+	elif record.kind=="pig":
+		adult_radius = 0.48
+		adult_height = 1.0
+	var shape = CapsuleShape3D.new()
+	shape.radius = adult_radius
+	shape.height = adult_height
 	col.shape = shape
-	col.position.y = 0.32
+	col.position.y = adult_height*0.5
 	add_child(col)
 	visual = Node3D.new()
 	add_child(visual)
 	if record.kind=="chicken":
 		_chicken()
+	elif record.kind=="cow":
+		_cow()
+	elif record.kind=="pig":
+		_pig()
 	else:
 		_rabbit()
 	if domestic:
-		Art.box(visual,Vector3(0.24,0.07,0.25),Color("#497f88"),Vector3(0,0.55,-0.24))
+		var tag_position = Vector3(0,1.25,-0.80) if record.kind=="cow" else (Vector3(0,0.66,-0.62) if record.kind=="pig" else Vector3(0,0.55,-0.24))
+		Art.box(visual,Vector3(0.24,0.07,0.25),Color("#497f88"),tag_position)
 	set_juvenile(juvenile)
 
 func _chicken() -> void:
@@ -67,22 +83,28 @@ func _rabbit() -> void:
 		_leg(Vector3(side*0.14,0.23,-0.20),fur,0.19)
 		_leg(Vector3(side*0.16,0.23,0.24),fur,0.19)
 
-func _leg(at: Vector3,color: Color,length: float) -> void:
+func _leg(at: Vector3,color: Color,length: float,width: float = 0.09) -> void:
 	var leg = Node3D.new()
 	leg.position = at
 	visual.add_child(leg)
-	Art.box(leg,Vector3(0.09,length,0.10),color,Vector3(0,-length/2.0,0))
-	Art.box(leg,Vector3(0.12,0.06,0.20),color,Vector3(0,-length,-0.04))
+	Art.box(leg,Vector3(width,length,width*1.1),color,Vector3(0,-length/2.0,0))
+	Art.box(leg,Vector3(width*1.25,0.06,width*1.9),color,Vector3(0,-length,-0.04))
 	legs.append(leg)
 
 func set_juvenile(value: bool) -> void:
 	juvenile = value
+	var scale_factor = 0.58 if value else 1.0
 	if is_instance_valid(visual):
-		visual.scale = Vector3.ONE*(0.58 if value else 1.0)
+		visual.scale = Vector3.ONE*scale_factor
+	if is_instance_valid(animal_collider):
+		var capsule = animal_collider.shape as CapsuleShape3D
+		capsule.radius = adult_radius*scale_factor
+		capsule.height = adult_height*scale_factor
+		animal_collider.position.y = capsule.height*0.5
 
 func _physics_process(delta: float) -> void:
 	var direction = Vector3.ZERO
-	var speed = 0.85
+	var speed = 0.60 if record.kind=="cow" else (0.75 if record.kind=="pig" else 0.85)
 	fleeing = false
 	threat_timer -= delta
 	if threat_timer<=0.0:
@@ -102,7 +124,7 @@ func _physics_process(delta: float) -> void:
 		away.y = 0.0
 		if away.length()>0.05 and away.length()<6.0:
 			direction = away.normalized()
-			speed = 3.5 if record.kind=="rabbit" else 2.8
+			speed = 3.5 if record.kind=="rabbit" else (2.0 if record.kind=="cow" else 2.8)
 			fleeing = true
 	if not fleeing and not domestic and is_instance_valid(target):
 		var away = position-target.position
@@ -111,7 +133,7 @@ func _physics_process(delta: float) -> void:
 			var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*0.45,target.global_position+Vector3.UP*0.7,1)
 			if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 				direction = away.normalized()
-				speed = 3.5 if record.kind=="rabbit" else 2.8
+				speed = 3.5 if record.kind=="rabbit" else (2.0 if record.kind=="cow" else 2.8)
 				fleeing = true
 	if not fleeing:
 		timer -= delta
@@ -150,3 +172,39 @@ func hit(damage: int) -> bool:
 		queue_free()
 		return true
 	return false
+
+func _cow() -> void:
+	var hide = Color("#c9c4b1")
+	var patch = Color("#45443d")
+	var hoof = Color("#554e43")
+	Art.rock(visual,Vector3(0.88,0.88,1.70),hide,Vector3(0,1.03,0.16))
+	Art.rock(visual,Vector3(0.63,0.79,0.70),hide,Vector3(0,1.15,-0.53))
+	Art.rock(visual,Vector3(0.51,0.57,0.55),patch,Vector3(0,1.36,-0.92))
+	Art.rock(visual,Vector3(0.48,0.26,0.30),Color("#b1a094"),Vector3(0,1.19,-1.19))
+	for side in [-1,1]:
+		Art.rock(visual,Vector3(0.12,0.53,0.64),patch,Vector3(side*0.40,1.10,0.34))
+		var ear = Art.rock(visual,Vector3(0.27,0.12,0.22),hide,Vector3(side*0.31,1.52,-0.86))
+		ear.rotation.z = side*0.25
+		Art.rock(visual,Vector3(0.065,0.07,0.07),Color("#232826"),Vector3(side*0.23,1.43,-1.04))
+		for z in [-0.42,0.66]:
+			_leg(Vector3(side*0.30,0.81,z),hoof,0.74,0.16)
+		if not record.female:
+			var horn = Art.cylinder(visual,0.085,0.01,0.28,Color("#c9b99c"),Vector3(side*0.23,1.67,-0.85))
+			horn.rotation.z = -side*0.44
+	Art.box(visual,Vector3(0.075,0.57,0.075),patch,Vector3(0,0.98,1.04))
+	Art.rock(visual,Vector3(0.14,0.22,0.13),patch,Vector3(0,0.69,1.08))
+
+func _pig() -> void:
+	var skin = Color("#bd9685")
+	var dark = Color("#967365")
+	Art.rock(visual,Vector3(0.77,0.72,1.22),skin,Vector3(0,0.64,0.09))
+	Art.rock(visual,Vector3(0.55,0.49,0.60),skin.lightened(0.08),Vector3(0,0.65,-0.58))
+	Art.rock(visual,Vector3(0.39,0.27,0.29),dark,Vector3(0,0.56,-0.91))
+	for side in [-1,1]:
+		var ear = Art.cylinder(visual,0.13,0.025,0.28,dark,Vector3(side*0.19,0.98,-0.48))
+		ear.rotation.z = -side*0.28
+		Art.rock(visual,Vector3(0.06,0.06,0.06),Color("#302a2c"),Vector3(side*0.24,0.77,-0.68))
+		Art.rock(visual,Vector3(0.055,0.07,0.025),Color("#66504b"),Vector3(side*0.09,0.58,-1.04))
+		for z in [-0.30,0.47]:
+			_leg(Vector3(side*0.24,0.40,z),dark,0.34,0.13)
+	Art.rock(visual,Vector3(0.12,0.12,0.26),dark,Vector3(0,0.73,0.77))

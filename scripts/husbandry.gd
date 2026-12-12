@@ -1,7 +1,12 @@
 extends RefCounted
 
-const SPECIES = ["chicken","rabbit"]
-const LABELS = {"chicken":"Galinha","rabbit":"Coelho"}
+const SPECIES = ["chicken","rabbit","cow","pig"]
+const LABELS = {"chicken":"Galinha","rabbit":"Coelho","cow":"Bovino","pig":"Porco"}
+const HEALTH = {"chicken":2,"rabbit":2,"cow":5,"pig":4}
+const MATURITY = {"cow":180.0,"pig":120.0}
+const BREED_INTERVAL = {"cow":240.0,"pig":150.0}
+const MILK_TIME = 60.0
+const MAX_MILK = 3
 const LIMIT = 12
 const FEED_TIME = 180.0
 const EGG_TIME = 45.0
@@ -10,14 +15,14 @@ const BREED_TIME = 120.0
 const MAX_EGGS = 4
 const FEEDER_CAPACITY = 20
 const FEEDER_RANGE = 4.0
-const FEEDER_FOODS = ["berries","carrot"]
+const FEEDER_FOODS = ["berries","carrot","potato"]
 const WATER_CAPACITY = 16
 const WATER_TIME = 240.0
 const RAIN_FILL_SECONDS = 22.0
 
 static func make(kind: String, female: bool, now: float, juvenile: bool = false) -> Dictionary:
-	return {"kind":kind,"female":female,"adult_at":now+MATURE_TIME if juvenile else now,
-		"fed_until":now,"water_until":now,"breed_at":now+BREED_TIME,"egg_at":now+EGG_TIME,"eggs":0,"hp":2}
+	return {"kind":kind,"female":female,"adult_at":now+float(MATURITY.get(kind,MATURE_TIME)) if juvenile else now,
+		"fed_until":now,"water_until":now,"breed_at":now+float(BREED_INTERVAL.get(kind,BREED_TIME)),"egg_at":now+EGG_TIME,"eggs":0,"milk_at":now+MILK_TIME,"milk":0,"hp":int(HEALTH.get(kind,2))}
 
 static func feed(record: Dictionary, bag: Dictionary, now: float) -> bool:
 	if float(record.get("fed_until",0.0))>now:
@@ -41,6 +46,8 @@ static func tick(herd: Array, now: float, rng: RandomNumberGenerator) -> int:
 			while float(record.egg_at)<=end:
 				record.eggs = mini(MAX_EGGS,int(record.eggs)+1)
 				record.egg_at = float(record.egg_at)+EGG_TIME
+		if record.kind=="cow" and record.female:
+			update_milk(record,now)
 		if not record.female or float(record.fed_until)<=now or float(record.breed_at)>now:
 			continue
 		if herd.size()+births.size()>=LIMIT:
@@ -54,18 +61,19 @@ static func tick(herd: Array, now: float, rng: RandomNumberGenerator) -> int:
 			if distance>12.0:
 				continue
 			var hydrated = float(record.get("water_until",0.0))>now and float(mate.get("water_until",0.0))>now
-			var interval = BREED_TIME*0.8 if hydrated else BREED_TIME
+			var base_interval = float(BREED_INTERVAL.get(record.kind,BREED_TIME))
+			var interval = base_interval*0.8 if hydrated else base_interval
 			record.breed_at = now+interval
 			mate.breed_at = now+interval
 			var child = make(str(record.kind),rng.randf()<0.5,now,true)
-			child["fed_until"] = now+MATURE_TIME
+			child["fed_until"] = float(child.adult_at)
 			births.append(child)
 			break
 	herd.append_array(births)
 	return births.size()
 
 static func food_for(kind: String) -> String:
-	return "carrot" if kind=="rabbit" else "berries"
+	return {"rabbit":"carrot","cow":"carrot","pig":"potato"}.get(kind,"berries")
 
 static func feeder_stock(record: Dictionary) -> Dictionary:
 	var stored = record.get("feed",{})
@@ -79,7 +87,10 @@ static func feeder_stock(record: Dictionary) -> Dictionary:
 	return stock
 
 static func feeder_total(stock: Dictionary) -> int:
-	return int(stock.get("berries",0))+int(stock.get("carrot",0))
+	var total = 0
+	for food in FEEDER_FOODS:
+		total += int(stock.get(food,0))
+	return total
 
 static func transfer_feed(record: Dictionary,bag: Dictionary,food: String,deposit: bool,count: int = 5) -> int:
 	if record.get("kind","")!="feeder" or not food in FEEDER_FOODS:
@@ -135,3 +146,17 @@ static func collect_rain(trough: Dictionary,intensity: float,seconds: float) -> 
 	trough.water = stock+gained
 	trough.rain_progress = 0.0 if stock+gained>=WATER_CAPACITY else fposmod(progress,RAIN_FILL_SECONDS)
 	return gained
+
+static func update_milk(record: Dictionary,now: float) -> void:
+	if record.kind!="cow" or not record.female or float(record.adult_at)>now:
+		return
+	var deadline = minf(float(record.get("fed_until",0.0)),float(record.get("water_until",0.0)))
+	if deadline<=now:
+		record.milk_at = now+MILK_TIME
+		return
+	var next = float(record.get("milk_at",now+MILK_TIME))
+	if next<=now:
+		record.milk = mini(MAX_MILK,int(record.get("milk",0))+floori((now-next)/MILK_TIME)+1)
+		record.milk_at = next+(floori((now-next)/MILK_TIME)+1)*MILK_TIME
+	else:
+		record.milk_at = next

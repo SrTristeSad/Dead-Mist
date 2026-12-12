@@ -457,6 +457,29 @@ func _run() -> void:
 				has_trough = true
 		if not has_trough:
 			failures.append("Trough persistence")
+	# New livestock species, food, hydration and milk production.
+	var Livestock = load("res://scripts/husbandry.gd")
+	var test_cow = Livestock.make("cow",true,0.0)
+	var test_pig = Livestock.make("pig",false,0.0,true)
+	var livestock_food = {"carrot":2,"potato":2}
+	if test_cow.hp!=5 or test_pig.hp!=4 or test_pig.adult_at!=120.0:
+		failures.append("Livestock maturity and health")
+	if not Livestock.feed(test_cow,livestock_food,0.0) or not Livestock.feed(test_pig,livestock_food,0.0) or livestock_food.carrot!=1 or livestock_food.potato!=1:
+		failures.append("Livestock feeding")
+	var livestock_water = {"kind":"trough","water":2}
+	Livestock.drink_at_trough(test_cow,livestock_water,0.0)
+	Livestock.update_milk(test_cow,60.0)
+	if test_cow.milk!=1:
+		failures.append("Milk production")
+	Livestock.update_milk(test_cow,120.0)
+	if test_cow.milk!=2:
+		failures.append("Milk timer")
+	Livestock.update_milk(test_cow,181.0)
+	if test_cow.milk!=2:
+		failures.append("Milk feeding requirement")
+	var livestock_feeder = {"kind":"feeder","feed":{"berries":12,"carrot":7}}
+	if Livestock.transfer_feed(livestock_feeder,livestock_food,"potato",true,5)!=1 or Livestock.feeder_total(livestock_feeder.feed)!=20:
+		failures.append("Potato feeder capacity")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()
