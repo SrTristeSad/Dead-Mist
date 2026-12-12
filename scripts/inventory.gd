@@ -6,15 +6,23 @@ var buttons: Dictionary = {}
 var quantities: Dictionary = {}
 var status: Label
 var signature = ""
+var bench_status: Label
+var repair_button: Button
+var upgrade_button: Button
 
-func setup(equip_callback: Callable,close_callback: Callable,craft_callback: Callable,ammo_callback: Callable) -> void:
+func setup(equip_callback: Callable,close_callback: Callable,craft_callback: Callable,ammo_callback: Callable,maintenance_callback: Callable) -> void:
 	var margin = MarginContainer.new()
 	for side in ["top","bottom","left","right"]:
 		margin.add_theme_constant_override("margin_"+side,10)
 	add_child(margin)
+	var scroll = ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(365,480)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	margin.add_child(scroll)
 	var layout = VBoxContainer.new()
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	layout.add_theme_constant_override("separation",3)
-	margin.add_child(layout)
+	scroll.add_child(layout)
 	var top = HBoxContainer.new()
 	layout.add_child(top)
 	var title = Label.new()
@@ -61,10 +69,23 @@ func setup(equip_callback: Callable,close_callback: Callable,craft_callback: Cal
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(craft_callback.bind(entry[1]) if entry[1] in ["bow","crossbow"] else ammo_callback.bind(entry[1]))
 		recipes.add_child(button)
+	bench_status = Label.new()
+	bench_status.text = "Manutenção • bancada necessária"
+	layout.add_child(bench_status)
+	repair_button = Button.new()
+	repair_button.text = "Reparar ferramenta: 1 mad. + 1 ferro"
+	repair_button.focus_mode = Control.FOCUS_NONE
+	repair_button.pressed.connect(maintenance_callback.bind(false))
+	layout.add_child(repair_button)
+	upgrade_button = Button.new()
+	upgrade_button.text = "Melhorar ferramenta: 2 mad. + 3 ferro"
+	upgrade_button.focus_mode = Control.FOCUS_NONE
+	upgrade_button.pressed.connect(maintenance_callback.bind(true))
+	layout.add_child(upgrade_button)
 	visible = false
 
-func refresh(bag: Dictionary,wear: Dictionary,equipped: String,loaded: int,crossbow_loaded: int = 0) -> void:
-	var next_signature = str([bag,wear,equipped,loaded,crossbow_loaded])
+func refresh(bag: Dictionary,wear: Dictionary,equipped: String,loaded: int,crossbow_loaded: int = 0,levels: Dictionary = {},at_bench: bool = false) -> void:
+	var next_signature = str([bag,wear,equipped,loaded,crossbow_loaded,levels,at_bench])
 	if signature==next_signature:
 		return
 	signature = next_signature
@@ -76,10 +97,17 @@ func refresh(bag: Dictionary,wear: Dictionary,equipped: String,loaded: int,cross
 		var owned = Equipment.available(item,bag)
 		var detail = ""
 		if item in Equipment.DURABILITY and owned:
-			detail = "  %d/%d" % [int(wear.get(item,0)),Equipment.DURABILITY[item]]
+			detail = "  %d/%d" % [int(wear.get(item,0)),Equipment.max_wear(item,levels)]
+			if item in Equipment.GATHER_TOOLS:
+				detail = "  Nv. %d •" % Equipment.level(item,levels)+detail
 		elif item=="pistol" and owned:
 			detail = "  %d/%d" % [loaded,Equipment.MAGAZINE]
 		if item=="crossbow" and owned:
 			detail += " • %d/1" % crossbow_loaded
 		button.text = ("✓ " if equipped==item else "")+Equipment.NAMES[item]+detail
 		button.disabled = not owned
+
+	bench_status.text = "Manutenção • bancada próxima" if at_bench else "Manutenção • aproxime-se da bancada"
+	var supported = at_bench and equipped in Equipment.GATHER_TOOLS and Equipment.available(equipped,bag)
+	repair_button.disabled = not supported or int(wear.get(equipped,0))>=Equipment.max_wear(equipped,levels) or not Equipment.can_pay(bag,Equipment.REPAIR_COST)
+	upgrade_button.disabled = not supported or Equipment.level(equipped,levels)>=2 or not Equipment.can_pay(bag,Equipment.UPGRADE_COST)

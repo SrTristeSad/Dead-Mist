@@ -6,11 +6,11 @@ signal defense_changed(kind: String, destroyed: bool)
 const RESISTANCE = {"wall":90,"door":65,"fence":45,"gate":55}
 const REPAIR_AMOUNT = 25
 const Farm = preload("res://scripts/farm.gd")
-const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch"]
+const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch","workbench"]
 const EDGES = ["wall","door","fence","gate"]
-const STATIONS = ["campfire","chest","torch"]
-const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha"}
-const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1}}
+const STATIONS = ["campfire","chest","torch","workbench"]
+const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha","workbench":"Bancada"}
+const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1},"workbench":{"wood":8,"iron":3}}
 var records: Array = []
 var nodes: Dictionary = {}
 var preview: Node3D
@@ -106,6 +106,8 @@ func update_preview(player: Node3D,resources: Array,enemies: Array,bag: Dictiona
 	var size = Vector3(2.95,0.13,2.95) if candidate.kind=="floor" else Vector3(2.95,2.4,0.18)
 	if candidate.kind in STATIONS:
 		size = Vector3(1.35,0.85,1.15)
+	if candidate.kind=="workbench":
+		size = Vector3(1.9,1.25,0.9)
 	if candidate.kind=="torch":
 		size = Vector3(0.42,1.85,0.42)
 	if candidate.kind in ["fence","gate"]:
@@ -167,6 +169,9 @@ func _spawn(r: Dictionary) -> void:
 		node.add_child(label)
 		_update_integrity(r)
 	var wood = Color("#786044")
+	if r.kind=="workbench":
+		_spawn_workbench(node,wood)
+		return
 	if r.kind=="torch":
 		_spawn_torch(node,wood)
 		return
@@ -385,3 +390,18 @@ func repair_defense(key: String,player: Node3D,bag: Dictionary) -> bool:
 	record.hp = mini(maximum,int(record.hp)+REPAIR_AMOUNT)
 	_update_integrity(record)
 	return true
+
+func _spawn_workbench(node: Node3D,wood: Color) -> void:
+	Art.box(node,Vector3(1.9,0.14,0.90),wood.lightened(0.16),Vector3(0,0.99,0))
+	for x in [-0.78,0.78]:
+		for z in [-0.31,0.31]:
+			Art.box(node,Vector3(0.15,0.94,0.15),wood,Vector3(x,0.47,z))
+	Art.box(node,Vector3(1.64,0.10,0.70),wood.darkened(0.12),Vector3(0,0.27,0))
+	Art.box(node,Vector3(1.80,0.42,0.11),wood,Vector3(0,1.23,0.39))
+	Art.box(node,Vector3(0.30,0.18,0.34),Color("#596468"),Vector3(0.60,1.14,-0.12))
+	Art.box(node,Vector3(0.40,0.07,0.12),Color("#b6a087"),Vector3(-0.54,1.12,0.04))
+	Art.box(node,Vector3(0.15,0.12,0.28),Color("#737b7a"),Vector3(-0.34,1.15,0.04))
+	_solid(node,Vector3(1.9,1.07,0.90),Vector3(0,0.535,0))
+	for child in node.get_children():
+		if child is StaticBody3D:
+			child.add_to_group("workbench")

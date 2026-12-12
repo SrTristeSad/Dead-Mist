@@ -335,6 +335,56 @@ func _run() -> void:
 	game.equip_item("hands")
 	if game.reload_left!=0.0:
 		failures.append("Cancel crossbow reload")
+	# Gathering tool maintenance and old save migration.
+	var Gear = load("res://scripts/equipment.gd")
+	var supplies = {"axe":1,"wood":8,"iron":8}
+	var levels = {}
+	var condition = {"axe":10}
+	if Gear.upgrade("axe",supplies,condition,levels)!="ok" or levels.axe!=2 or condition.axe!=30 or supplies.wood!=6 or supplies.iron!=5:
+		failures.append("Tool upgrade")
+	if Gear.max_wear("axe",levels)!=60:
+		failures.append("Upgraded durability")
+	if Gear.repair("axe",supplies,condition,levels)!="ok" or condition.axe!=60 or supplies.wood!=5 or supplies.iron!=4:
+		failures.append("Tool repair")
+	if Gear.upgrade("axe",supplies,condition,levels)!="max" or Gear.repair("axe",supplies,condition,levels)!="full" or supplies.wood!=5:
+		failures.append("Maintenance duplicate charge")
+	if Gear.restore_wear(supplies,condition,Gear.restore_levels(supplies,levels)).axe!=60:
+		failures.append("Tool level save migration")
+	condition.axe = 1
+	if not Gear.use_tool("axe",supplies,condition,levels) or levels.has("axe"):
+		failures.append("Broken upgrade reset")
+	game.zone.records.clear()
+	game.bag.wood = 20
+	game.bag.iron = 10
+	game.player.position = Vector3(-15,0.1,5.9)
+	game.player.visual.rotation.y = PI
+	game.building.selection = 8
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Workbench placement")
+	else:
+		var bench = game.building.records.back()
+		game.player.position = game.building.position_of(bench)+Vector3(0,0.1,2.5)
+		if not game._bench_available() or game.bag.wood!=12 or game.bag.iron!=7:
+			failures.append("Workbench accessibility/cost")
+		game.bag.axe = 1
+		game.wear.axe = 40
+		game.equip_item("axe")
+		game.attack_time = 0.0
+		game.gather_time = 0.0
+		game.reload_left = 0.0
+		game.maintain_equipment(true)
+		if game.gear_levels.get("axe",1)!=2:
+			failures.append("Workbench upgrade action")
+		game._enter_zone(false)
+		game._enter_zone(true)
+		if game.gear_levels.get("axe",1)!=2:
+			failures.append("Tool level region persistence")
+		var has_bench = false
+		for structure in game.building.records:
+			if structure.kind=="workbench":
+				has_bench = true
+		if not has_bench:
+			failures.append("Workbench persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

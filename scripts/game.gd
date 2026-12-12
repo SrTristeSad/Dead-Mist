@@ -25,6 +25,7 @@ var lighting_timer = 0.0
 var hud_clock: Label
 var equipped = "hands"
 var wear: Dictionary = {}
+var gear_levels: Dictionary = {}
 var loaded = 0
 var reload_left = 0.0
 var gather_time = 0.0
@@ -76,7 +77,8 @@ func _ready() -> void:
 	_setup_input()
 	if not testing:
 		_load_game()
-	wear = Equipment.restore_wear(bag,wear)
+	gear_levels = Equipment.restore_levels(bag,gear_levels)
+	wear = Equipment.restore_wear(bag,wear,gear_levels)
 	if not Equipment.available(equipped,bag):
 		equipped = "hands"
 	_setup_environment()
@@ -350,6 +352,13 @@ func click_world(screen: Vector2) -> void:
 	var obj = hit.collider
 	if obj is Area3D and obj.is_in_group("resource_picker"):
 		obj = obj.get_parent()
+	if obj.is_in_group("workbench"):
+		if _bench_available() and player.global_position.distance_to(obj.global_position)<3.4:
+			inventory_panel.visible = true
+			_refresh_inventory()
+		else:
+			_notice("Aproxime-se da bancada.")
+		return
 	if obj.is_in_group("quad_parked"):
 		mount_quad()
 		return
@@ -422,7 +431,7 @@ func gather(selected: Node3D = null) -> void:
 		var tool = "axe" if kind=="tree" else "pickaxe"
 		if Equipment.available(tool,bag):
 			equip_item(tool)
-			power = 2
+			power = 1+Equipment.level(tool,gear_levels)
 		else:
 			equip_item("hands")
 		player.perform_action("swing",obj.global_position,0.32)
@@ -491,7 +500,7 @@ func next_equipment() -> void:
 	_notice("Equipado: "+Equipment.NAMES[equipped])
 
 func _wear_tool(item: String) -> void:
-	if Equipment.use_tool(item,bag,wear):
+	if Equipment.use_tool(item,bag,wear,gear_levels):
 		equip_item("hands")
 		_notice(Equipment.NAMES[item]+" quebrou.")
 
@@ -516,7 +525,7 @@ func reload_weapon() -> void:
 func toggle_inventory() -> void:
 	inventory_panel.visible = not inventory_panel.visible
 	if inventory_panel.visible:
-		inventory_panel.refresh(bag,wear,equipped,loaded,crossbow_loaded)
+		_refresh_inventory()
 
 func _target_clear(obj: Node3D) -> bool:
 	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.9,obj.global_position+Vector3.UP*(0.45 if obj.is_in_group("animals") else 1.0),1)
@@ -977,7 +986,9 @@ func craft(tool: String) -> void:
 	for item in cost:
 		_add_item(item,-int(cost[item]))
 	_add_item(tool,1)
-	wear[tool] = Equipment.DURABILITY[tool]
+	if tool in Equipment.GATHER_TOOLS:
+		gear_levels[tool] = 1
+	wear[tool] = Equipment.max_wear(tool,gear_levels)
 	equip_item(tool)
 	_notice(TOOL_NAMES[tool]+" fabricado e equipado.")
 	save_game()
@@ -1053,7 +1064,7 @@ func save_game() -> void:
 	if player.driving or not quad_in_base:
 		saved_quad.x = 3.2
 		saved_quad.z = 0.0
-	var payload = {"crossbow_loaded":crossbow_loaded,"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
+	var payload = {"gear_levels":gear_levels,"crossbow_loaded":crossbow_loaded,"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -1088,6 +1099,9 @@ func _load_game() -> void:
 	if stored is Dictionary:
 		for key in bag.keys():
 			bag[key] = maxi(0,int(stored.get(key,bag[key])))
+	var saved_levels = data.get("gear_levels",{})
+	if saved_levels is Dictionary:
+		gear_levels = saved_levels
 	var saved_wear = data.get("wear",{})
 	if saved_wear is Dictionary:
 		wear = saved_wear
@@ -1157,7 +1171,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.15"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.16"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1237,7 +1251,7 @@ func _make_hud() -> void:
 	inventory_panel.offset_left = -410
 	inventory_panel.offset_right = -20
 	inventory_panel.offset_top = 16
-	inventory_panel.setup(equip_item,toggle_inventory,craft,craft_ammo)
+	inventory_panel.setup(equip_item,toggle_inventory,craft,craft_ammo,maintain_equipment)
 
 func _update_hud() -> void:
 	hud_quad.text = "Quadriciclo: %d%% combustível | Reserva: %d | %s" % [int(quad_data.fuel),bag.fuel,"5 descer • 6 abastecer" if player.driving else "5 montar"] if quad_data.owned else "Quadriciclo: procure um abandonado • 5 ferros para recuperar"
@@ -1246,7 +1260,7 @@ func _update_hud() -> void:
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
 	hud_tools.text = "Equipado: "+Equipment.NAMES[equipped]
 	if equipped in Equipment.DURABILITY:
-		hud_tools.text += " | Durabilidade: %d/%d" % [int(wear.get(equipped,0)),Equipment.DURABILITY[equipped]]
+		hud_tools.text += " | Nv. %d | Durabilidade: %d/%d" % [Equipment.level(equipped,gear_levels),int(wear.get(equipped,0)),Equipment.max_wear(equipped,gear_levels)]
 	elif equipped=="pistol":
 		hud_tools.text += " | Munição %d/%d + %d" % [loaded,Equipment.MAGAZINE,bag["ammo"]]
 		if reload_left>0.0:
@@ -1258,7 +1272,7 @@ func _update_hud() -> void:
 		if reload_left>0.0:
 			hud_tools.text += " | Carregando"
 	if inventory_panel.visible:
-		inventory_panel.refresh(bag,wear,equipped,loaded,crossbow_loaded)
+		_refresh_inventory()
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
 	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
 	var nearby = _near_animal(3.0)
@@ -1272,6 +1286,8 @@ func _update_hud() -> void:
 		var items = chest.get("items",{})
 		var selected = Farm.STORAGE[storage_selection]
 		hud_station.text = "Baú %d/%d | %s: %d | L troca, J guarda, U retira" % [Farm.storage_total(items),Farm.CHEST_CAPACITY,Farm.NAMES[selected],int(items.get(selected,0))]
+	if _bench_available():
+		hud_station.text += (" | " if hud_station.text!="" else "")+"Bancada: TAB para manutenção"
 	var fire = station("campfire")
 	if not fire.is_empty():
 		var state = Farm.NAMES[Farm.COOK_RECIPES[cooking_selection]]+" + madeira (I troca)"
@@ -1428,3 +1444,32 @@ func refuel_quad() -> void:
 		save_game()
 	else:
 		_notice("Tanque cheio ou sem combustível na mochila.")
+
+func _bench_available() -> bool:
+	return is_instance_valid(player) and not player.driving and not station("workbench").is_empty()
+
+func _refresh_inventory() -> void:
+	inventory_panel.refresh(bag,wear,equipped,loaded,crossbow_loaded,gear_levels,_bench_available())
+
+func maintain_equipment(upgrading: bool) -> void:
+	if not _bench_available():
+		_notice("Aproxime-se de uma bancada na base.")
+		return
+	if attack_time>0.0 or gather_time>0.0 or reload_left>0.0:
+		_notice("Termine a ação atual.")
+		return
+	var item = equipped
+	var result = Equipment.upgrade(item,bag,wear,gear_levels) if upgrading else Equipment.repair(item,bag,wear,gear_levels)
+	match result:
+		"ok":
+			_notice(Equipment.NAMES[item]+(" melhorado para nível 2." if upgrading else " reparado."))
+			save_game()
+		"full":
+			_notice("Equipamento em perfeito estado.")
+		"max":
+			_notice("Equipamento já está no nível máximo.")
+		"missing":
+			_notice("Materiais insuficientes.")
+		_:
+			_notice("Equipe o machado ou a picareta.")
+	_refresh_inventory()
