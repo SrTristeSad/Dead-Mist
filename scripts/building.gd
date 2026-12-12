@@ -437,7 +437,7 @@ func update_feeder(record: Dictionary) -> void:
 	var fill = node.get_node_or_null("FeedFill")
 	if fill!=null:
 		var stock = record.get("feed",{})
-		var total = int(stock.get("berries",0))+int(stock.get("carrot",0))+int(stock.get("potato",0))
+		var total = int(stock.get("berries",0))+int(stock.get("carrot",0))+int(stock.get("potato",0))+int(stock.get("cooked_meat",0))
 		fill.visible = total>0
 		fill.position.y = 0.31+0.17*clampf(float(total)/20.0,0.0,1.0)
 

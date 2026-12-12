@@ -114,7 +114,7 @@ func _setup_input() -> void:
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
 		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
-		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7],"trough":[KEY_8]
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7],"trough":[KEY_8],"companion":[KEY_9]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -178,6 +178,7 @@ func _enter_zone(base: bool) -> void:
 		_place_herd()
 	else:
 		_spawn_wildlife()
+	_ensure_companion()
 	zone.update_views(player.global_position)
 	camera.position = player.position+camera_offset
 	camera.look_at(player.position+Vector3.UP*0.7,Vector3.UP)
@@ -234,6 +235,8 @@ func _process(delta: float) -> void:
 		toggle_feeder()
 	if Input.is_action_just_pressed("trough"):
 		toggle_trough()
+	if Input.is_action_just_pressed("companion"):
+		toggle_companion()
 	message_time = maxf(0.0,message_time-delta)
 	if message_time <= 0.0:
 		hud_message.text = ""
@@ -398,7 +401,7 @@ func click_world(screen: Vector2) -> void:
 		gather(obj)
 	elif obj.is_in_group("zombies") or obj.is_in_group("animals"):
 		if obj.is_in_group("animals") and obj.domestic:
-			_notice("Animal doméstico. Use M para alimentar.")
+			_notice("Cachorro: M alimenta; 9 alterna companhia na base." if obj.record.kind=="dog" else "Animal doméstico. Use M para alimentar.")
 			return
 		attack(obj)
 	else:
@@ -666,21 +669,22 @@ func _spawn_wildlife() -> void:
 		if occupied:
 			continue
 		var roll = zone.rng.randf()
-		var kind = "chicken" if roll<0.40 else ("rabbit" if roll<0.75 else ("pig" if roll<0.90 else "cow"))
+		var kind = "chicken" if roll<0.36 else ("rabbit" if roll<0.67 else ("pig" if roll<0.82 else ("cow" if roll<0.95 else "dog")))
 		var record = Herd.make(kind,zone.rng.randf()<0.5,elapsed)
 		record["x"] = p.x
 		record["z"] = p.y
 		_spawn_animal(record,false)
 
-func _spawn_animal(record: Dictionary,domestic: bool) -> void:
+func _spawn_animal(record: Dictionary,domestic: bool,spawn_at: Variant = null) -> Node3D:
 	var animal = Animal.new()
 	animal.record = record
 	animal.domestic = domestic
 	animal.target = player
 	animal.juvenile = elapsed<float(record.adult_at)
-	animal.position = Vector3(float(record.x),zone.height_at(float(record.x),float(record.z))+0.1,float(record.z))
+	animal.position = spawn_at if spawn_at is Vector3 else Vector3(float(record.x),zone.height_at(float(record.x),float(record.z))+0.1,float(record.z))
 	animal.died.connect(_animal_died)
 	zone.add_child(animal)
+	return animal
 
 func _animal_died(record: Dictionary,domestic: bool) -> void:
 	if domestic:
@@ -688,13 +692,15 @@ func _animal_died(record: Dictionary,domestic: bool) -> void:
 			if is_same(herd[i],record):
 				herd.remove_at(i)
 				break
-		_notice("Um animal da criação foi perdido.")
+		_notice("Seu cachorro morreu." if record.kind=="dog" else "Um animal da criação foi perdido.")
 		save_game()
 
 func _place_herd() -> void:
 	if not in_base:
 		return
 	for record in herd:
+		if record.kind=="dog" and bool(record.get("following",false)):
+			continue
 		if not record.has("x"):
 			# Keep the landing area and structures clear; prefer a shared pasture.
 			for i in range(140):
@@ -770,12 +776,26 @@ func animal_action() -> void:
 	if herd.size()>=Herd.LIMIT:
 		_notice("Criação cheia (12 animais).")
 		return
+	if record.kind=="dog" and not Herd.companion(herd).is_empty():
+		_notice("Você já possui um cachorro.")
+		return
 	var food = Herd.food_for(str(record.kind))
 	if int(bag[food])<1:
 		_notice("Precisa de "+Farm.NAMES[food]+" para capturar.")
 		return
 	_add_item(food,-1)
-	herd.append(Herd.make(str(record.kind),bool(record.female),elapsed))
+	var adopted = Herd.make(str(record.kind),bool(record.female),elapsed)
+	herd.append(adopted)
+	if record.kind=="dog":
+		Herd.companion_mode(adopted,true)
+		adopted.fed_until = elapsed+Herd.FEED_TIME
+		var point = animal.position
+		animal.remove_from_group("animals")
+		animal.queue_free()
+		_spawn_animal(adopted,true,point)
+		_notice("Cachorro domesticado. 9 alterna companhia e guarda na base.")
+		save_game()
+		return
 	animal.remove_from_group("animals")
 	animal.queue_free()
 	_notice("Animal capturado. Será solto ao voltar à base.")
@@ -1201,7 +1221,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.19"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.20"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1261,6 +1281,7 @@ func _make_hud() -> void:
 	_button(build_buttons,"6 • Abastecer",refuel_quad)
 	_button(build_buttons,"7 • Comedouro",toggle_feeder)
 	_button(build_buttons,"8 • Bebedouro",toggle_trough)
+	_button(build_buttons,"9 • Cachorro",toggle_companion)
 	var farm_buttons = GridContainer.new()
 	farm_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	farm_buttons.columns = 6
@@ -1311,6 +1332,9 @@ func _update_hud() -> void:
 	_refresh_feeder_panel()
 	_refresh_trough_panel()
 	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d | Leite %d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"],bag.milk]
+	var pet = Herd.companion(herd)
+	if not pet.is_empty():
+		hud_animals.text += " | Cão %d/%d • %s" % [int(pet.hp),Herd.HEALTH.dog,"Companhia" if pet.get("following",false) else "Guarda"]
 	var nearby = _near_animal(3.0)
 	if nearby!=null:
 		hud_animals.text += " | "+Herd.LABELS[nearby.record.kind]+(" ♀" if nearby.record.female else " ♂")+(" (criação)" if nearby.domestic else " (silvestre)")
@@ -1535,9 +1559,11 @@ func _make_feeder_panel(root: Control) -> void:
 	title.text = "COMEDOURO"
 	feeder_status = _label(layout,15)
 	var description = _label(layout,13)
-	description.text = "Galinhas: frutos\nCoelhos e vacas: cenouras | Porcos: batatas"
+	description.text = "Galinhas: frutos | Coelhos/vacas: cenouras\nPorcos: batatas | Cães: carne assada"
 	_button(layout,"Guardar 5 frutos",_transfer_feed.bind("berries",true))
 	_button(layout,"Guardar 5 cenouras",_transfer_feed.bind("carrot",true))
+	_button(layout,"Guardar 5 carnes assadas",_transfer_feed.bind("cooked_meat",true))
+	_button(layout,"Retirar 5 carnes assadas",_transfer_feed.bind("cooked_meat",false))
 	_button(layout,"Guardar 5 batatas",_transfer_feed.bind("potato",true))
 	_button(layout,"Retirar 5 batatas",_transfer_feed.bind("potato",false))
 	_button(layout,"Retirar 5 frutos",_transfer_feed.bind("berries",false))
@@ -1580,7 +1606,7 @@ func _refresh_feeder_panel() -> void:
 		feeder_panel.visible = false
 		return
 	var stock = record.get("feed",{})
-	feeder_status.text = "Estoque: %d/%d\nFrutos: %d | Cenouras: %d | Batatas: %d\nMochila: %d frutos | %d cenouras | %d batatas" % [Herd.feeder_total(stock),Herd.FEEDER_CAPACITY,int(stock.get("berries",0)),int(stock.get("carrot",0)),int(stock.get("potato",0)),bag.berries,bag.carrot,bag.potato]
+	feeder_status.text = "Estoque: %d/%d\nFrutos: %d | Cenouras: %d | Batatas: %d\nCarne assada: %d | Mochila: %d carnes" % [Herd.feeder_total(stock),Herd.FEEDER_CAPACITY,int(stock.get("berries",0)),int(stock.get("carrot",0)),int(stock.get("potato",0)),int(stock.get("cooked_meat",0)),bag.cooked_meat]
 
 func _transfer_feed(food: String,deposit: bool) -> void:
 	var record = _accessible_feeder()
@@ -1604,7 +1630,7 @@ func _assign_animal_home() -> void:
 	var best: Node3D = null
 	var distance = 4.0
 	for animal in get_tree().get_nodes_in_group("animals"):
-		if not animal.domestic or animal.is_queued_for_deletion() or animal.fleeing:
+		if not animal.domestic or animal.is_queued_for_deletion() or animal.fleeing or (animal.record.kind=="dog" and animal.record.get("following",false)):
 			continue
 		var d = animal.global_position.distance_to(player.global_position)
 		if d<distance and animal.global_position.distance_to(point)<=Herd.FEEDER_RANGE and _animal_reachable(animal):
@@ -1757,3 +1783,41 @@ func _update_troughs(seconds: float) -> void:
 			changed = true
 	if changed:
 		save_game()
+
+func _companion_actor() -> Node3D:
+	for animal in get_tree().get_nodes_in_group("animals"):
+		if animal.domestic and animal.record.kind=="dog" and not animal.is_queued_for_deletion():
+			return animal
+	return null
+
+func _ensure_companion() -> void:
+	var pet = Herd.companion(herd)
+	if pet.is_empty() or not bool(pet.get("following",false)) or is_instance_valid(_companion_actor()):
+		return
+	var point = Vector3(0,zone.height_at(0,2.2)+0.1,2.2)
+	_spawn_animal(pet,true,point)
+
+func toggle_companion() -> void:
+	if player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
+	var pet = Herd.companion(herd)
+	if pet.is_empty():
+		_notice("Procure um cachorro durante as expedições.")
+		return
+	if not in_base:
+		_notice("A ordem de guarda só pode ser definida na base.")
+		return
+	var actor = _companion_actor()
+	if not is_instance_valid(actor) or player.position.distance_to(actor.position)>4.0 or not _animal_reachable(actor):
+		_notice("Aproxime-se do seu cachorro.")
+		return
+	var follow = not bool(pet.get("following",false))
+	if not follow:
+		pet["x"] = actor.position.x
+		pet["z"] = actor.position.z
+		actor.home = actor.position
+	Herd.companion_mode(pet,follow)
+	actor.threat = null
+	_notice("O cachorro acompanha você." if follow else "O cachorro fica de guarda aqui.")
+	save_game()

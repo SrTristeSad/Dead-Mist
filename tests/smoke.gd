@@ -480,6 +480,38 @@ func _run() -> void:
 	var livestock_feeder = {"kind":"feeder","feed":{"berries":12,"carrot":7}}
 	if Livestock.transfer_feed(livestock_feeder,livestock_food,"potato",true,5)!=1 or Livestock.feeder_total(livestock_feeder.feed)!=20:
 		failures.append("Potato feeder capacity")
+	# Companion ownership, diet, persistence and region transfer.
+	var PetRules = load("res://scripts/husbandry.gd")
+	var pet_record = PetRules.make("dog",false,0.0)
+	var pet_food = {"cooked_meat":2}
+	if pet_record.hp!=6 or not PetRules.feed(pet_record,pet_food,0.0) or pet_food.cooked_meat!=1:
+		failures.append("Companion feed and health")
+	var pet_list = [pet_record]
+	if not PetRules.companion_mode(pet_record,true) or not PetRules.companion(pet_list).following:
+		failures.append("Companion mode")
+	game.herd.append(pet_record)
+	game._ensure_companion()
+	var first_pet = game._companion_actor()
+	if not is_instance_valid(first_pet) or not is_same(first_pet.record,pet_record):
+		failures.append("Companion spawn")
+	game._enter_zone(false)
+	var travelling_pet = game._companion_actor()
+	if not is_instance_valid(travelling_pet) or not is_same(travelling_pet.record,pet_record) or travelling_pet.position.length()>3.0:
+		failures.append("Companion travel")
+	game._enter_zone(true)
+	var returned_pet = game._companion_actor()
+	if not is_instance_valid(returned_pet):
+		failures.append("Companion return")
+	else:
+		pet_record.x = 0.0
+		pet_record.z = 2.2
+		PetRules.companion_mode(pet_record,false)
+		game._enter_zone(false)
+		if is_instance_valid(game._companion_actor()):
+			failures.append("Companion stays in base")
+		game._enter_zone(true)
+		if not is_instance_valid(game._companion_actor()):
+			failures.append("Guard persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

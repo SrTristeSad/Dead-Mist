@@ -1,6 +1,12 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Steering = preload("res://scripts/steering.gd")
+var guard_cooldown = 0.0
+var guard_bias = 1
+var guard_following_wall = false
+var tail: Node3D
+var clock = 0.0
 var animal_collider: CollisionShape3D
 var adult_radius = 0.32
 var adult_height = 0.64
@@ -35,6 +41,9 @@ func _ready() -> void:
 	elif record.kind=="pig":
 		adult_radius = 0.48
 		adult_height = 1.0
+	elif record.kind=="dog":
+		adult_radius = 0.38
+		adult_height = 0.90
 	var shape = CapsuleShape3D.new()
 	shape.radius = adult_radius
 	shape.height = adult_height
@@ -49,9 +58,11 @@ func _ready() -> void:
 		_cow()
 	elif record.kind=="pig":
 		_pig()
+	elif record.kind=="dog":
+		_dog()
 	else:
 		_rabbit()
-	if domestic:
+	if domestic and record.kind!="dog":
 		var tag_position = Vector3(0,1.25,-0.80) if record.kind=="cow" else (Vector3(0,0.66,-0.62) if record.kind=="pig" else Vector3(0,0.55,-0.24))
 		Art.box(visual,Vector3(0.24,0.07,0.25),Color("#497f88"),tag_position)
 	set_juvenile(juvenile)
@@ -103,6 +114,9 @@ func set_juvenile(value: bool) -> void:
 		animal_collider.position.y = capsule.height*0.5
 
 func _physics_process(delta: float) -> void:
+	if domestic and record.kind=="dog":
+		_companion_step(delta)
+		return
 	var direction = Vector3.ZERO
 	var speed = 0.60 if record.kind=="cow" else (0.75 if record.kind=="pig" else 0.85)
 	fleeing = false
@@ -208,3 +222,103 @@ func _pig() -> void:
 		for z in [-0.30,0.47]:
 			_leg(Vector3(side*0.24,0.40,z),dark,0.34,0.13)
 	Art.rock(visual,Vector3(0.12,0.12,0.26),dark,Vector3(0,0.73,0.77))
+
+func _dog() -> void:
+	var fur = Color("#8b7154")
+	var dark = Color("#4a4338")
+	var chest = Color("#c2ab8d")
+	Art.rock(visual,Vector3(0.47,0.49,0.94),fur,Vector3(0,0.65,0.08))
+	Art.rock(visual,Vector3(0.39,0.49,0.45),dark,Vector3(0,0.67,0.39))
+	Art.rock(visual,Vector3(0.40,0.50,0.40),chest,Vector3(0,0.78,-0.35))
+	Art.rock(visual,Vector3(0.37,0.39,0.39),fur,Vector3(0,0.99,-0.55))
+	Art.rock(visual,Vector3(0.29,0.21,0.34),dark,Vector3(0,0.92,-0.80))
+	Art.rock(visual,Vector3(0.13,0.10,0.09),Color("#252927"),Vector3(0,0.96,-0.97))
+	for side in [-1,1]:
+		var ear = Art.cylinder(visual,0.12,0.015,0.24,dark,Vector3(side*0.13,1.19,-0.47))
+		ear.rotation.z = -side*0.18
+		Art.rock(visual,Vector3(0.045,0.055,0.045),Color("#252927"),Vector3(side*0.15,1.04,-0.72))
+		for z in [-0.24,0.40]:
+			_leg(Vector3(side*0.16,0.49,z),fur,0.43,0.10)
+	tail = Node3D.new()
+	tail.position = Vector3(0,0.76,0.53)
+	visual.add_child(tail)
+	var tip = Art.rock(tail,Vector3(0.11,0.12,0.43),dark,Vector3(0,0.09,0.20))
+	tip.rotation.x = -0.40
+	if domestic:
+		var collar = Art.cylinder(visual,0.20,0.20,0.075,Color("#557e87"),Vector3(0,0.79,-0.38))
+		collar.rotation.x = -0.30
+
+func _companion_step(delta: float) -> void:
+	if not is_instance_valid(target):
+		return
+	clock += delta
+	guard_cooldown = maxf(0.0,guard_cooldown-delta)
+	var owner_game = target.get_parent()
+	var fed = float(record.get("fed_until",0.0))>float(owner_game.elapsed)
+	var follows = bool(record.get("following",false))
+	var anchor = target.global_position if follows else home
+	var leash = 7.0 if follows else 5.0
+	var space = get_world_3d().direct_space_state
+	threat_timer -= delta
+	if threat_timer<=0.0:
+		threat_timer = 0.3
+		threat = null
+		var best = 5.0
+		if fed and not juvenile:
+			for zombie in get_tree().get_nodes_in_group("zombies"):
+				if zombie.is_queued_for_deletion() or zombie.global_position.distance_to(anchor)>leash:
+					continue
+				var d = global_position.distance_to(zombie.global_position)
+				if d>=best:
+					continue
+				var ray = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*0.55,zombie.global_position+Vector3.UP*0.85,1)
+				if space.intersect_ray(ray).is_empty():
+					best = d
+					threat = zombie
+	var direction = Vector3.ZERO
+	var speed = 0.0
+	fleeing = false
+	var to_anchor = anchor-global_position
+	to_anchor.y = 0.0
+	if fed and is_instance_valid(threat) and not threat.is_queued_for_deletion() and threat.is_in_group("zombies") and threat.global_position.distance_to(anchor)<=leash and to_anchor.length()<leash:
+		var offset = threat.global_position-global_position
+		offset.y = 0.0
+		var ray = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP*0.55,threat.global_position+Vector3.UP*0.85,1)
+		if space.intersect_ray(ray).is_empty():
+			if offset.length()<1.25:
+				if offset.length()>0.05:
+					visual.rotation.y = lerp_angle(visual.rotation.y,atan2(-offset.x,-offset.z),minf(delta*12.0,1.0))
+				if guard_cooldown<=0.0:
+					guard_cooldown = 1.55
+					threat.hit(1)
+			else:
+				direction = offset.normalized()
+				speed = 4.0
+		else:
+			threat = null
+	elif to_anchor.length()>(1.8 if follows else 2.8):
+		direction = to_anchor.normalized()
+		speed = 7.2 if follows else 2.7
+	elif not follows:
+		timer -= delta
+		if timer<=0.0:
+			timer = randf_range(2.0,5.0)
+			heading += randf_range(-1.7,1.7)
+		direction = Vector3(cos(heading),0,sin(heading))
+		speed = 0.65
+	if direction.length_squared()>0.01:
+		var result = Steering.choose(space,global_position,direction,guard_bias,guard_following_wall)
+		direction = result.direction
+		guard_bias = result.bias
+		guard_following_wall = result.following
+	velocity.x = direction.x*speed
+	velocity.z = direction.z*speed
+	velocity.y = -1.0 if is_on_floor() else velocity.y-24.0*delta
+	move_and_slide()
+	if direction.length_squared()>0.01:
+		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(-direction.x,-direction.z),minf(delta*10.0,1.0))
+	phase += delta*speed*6.0
+	for i in range(legs.size()):
+		legs[i].rotation.x = sin(phase+i*PI)*0.55 if speed>0.1 else 0.0
+	if is_instance_valid(tail):
+		tail.rotation.y = sin(clock*7.0)*0.28

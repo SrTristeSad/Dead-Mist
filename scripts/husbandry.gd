@@ -1,8 +1,8 @@
 extends RefCounted
 
-const SPECIES = ["chicken","rabbit","cow","pig"]
-const LABELS = {"chicken":"Galinha","rabbit":"Coelho","cow":"Bovino","pig":"Porco"}
-const HEALTH = {"chicken":2,"rabbit":2,"cow":5,"pig":4}
+const SPECIES = ["chicken","rabbit","cow","pig","dog"]
+const LABELS = {"chicken":"Galinha","rabbit":"Coelho","cow":"Bovino","pig":"Porco","dog":"Cachorro"}
+const HEALTH = {"chicken":2,"rabbit":2,"cow":5,"pig":4,"dog":6}
 const MATURITY = {"cow":180.0,"pig":120.0}
 const BREED_INTERVAL = {"cow":240.0,"pig":150.0}
 const MILK_TIME = 60.0
@@ -15,13 +15,13 @@ const BREED_TIME = 120.0
 const MAX_EGGS = 4
 const FEEDER_CAPACITY = 20
 const FEEDER_RANGE = 4.0
-const FEEDER_FOODS = ["berries","carrot","potato"]
+const FEEDER_FOODS = ["berries","carrot","potato","cooked_meat"]
 const WATER_CAPACITY = 16
 const WATER_TIME = 240.0
 const RAIN_FILL_SECONDS = 22.0
 
 static func make(kind: String, female: bool, now: float, juvenile: bool = false) -> Dictionary:
-	return {"kind":kind,"female":female,"adult_at":now+float(MATURITY.get(kind,MATURE_TIME)) if juvenile else now,
+	return {"kind":kind,"female":female,"following":false,"adult_at":now+float(MATURITY.get(kind,MATURE_TIME)) if juvenile else now,
 		"fed_until":now,"water_until":now,"breed_at":now+float(BREED_INTERVAL.get(kind,BREED_TIME)),"egg_at":now+EGG_TIME,"eggs":0,"milk_at":now+MILK_TIME,"milk":0,"hp":int(HEALTH.get(kind,2))}
 
 static func feed(record: Dictionary, bag: Dictionary, now: float) -> bool:
@@ -38,7 +38,7 @@ static func feed(record: Dictionary, bag: Dictionary, now: float) -> bool:
 static func tick(herd: Array, now: float, rng: RandomNumberGenerator) -> int:
 	var births: Array = []
 	for record in herd:
-		if not record.has("x") or float(record.get("adult_at",0.0))>now:
+		if record.kind=="dog" or not record.has("x") or float(record.get("adult_at",0.0))>now:
 			continue
 		if record.kind=="chicken" and record.female:
 			# Catch up only for time actually covered by feed; no unbounded egg storage.
@@ -73,7 +73,7 @@ static func tick(herd: Array, now: float, rng: RandomNumberGenerator) -> int:
 	return births.size()
 
 static func food_for(kind: String) -> String:
-	return {"rabbit":"carrot","cow":"carrot","pig":"potato"}.get(kind,"berries")
+	return {"rabbit":"carrot","cow":"carrot","pig":"potato","dog":"cooked_meat"}.get(kind,"berries")
 
 static func feeder_stock(record: Dictionary) -> Dictionary:
 	var stored = record.get("feed",{})
@@ -160,3 +160,15 @@ static func update_milk(record: Dictionary,now: float) -> void:
 		record.milk_at = next+(floori((now-next)/MILK_TIME)+1)*MILK_TIME
 	else:
 		record.milk_at = next
+
+static func companion(herd: Array) -> Dictionary:
+	for record in herd:
+		if record.get("kind","")=="dog" and int(record.get("hp",0))>0:
+			return record
+	return {}
+
+static func companion_mode(record: Dictionary,following: bool) -> bool:
+	if record.get("kind","")!="dog" or int(record.get("hp",0))<=0:
+		return false
+	record["following"] = following
+	return true
