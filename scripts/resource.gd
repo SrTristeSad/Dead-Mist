@@ -4,6 +4,7 @@ const Art = preload("res://scripts/art.gd")
 const Farm = preload("res://scripts/farm.gd")
 const Models = preload("res://scripts/models.gd")
 const Synty = preload("res://scripts/synty.gd")
+const Quad = preload("res://scripts/quad.gd")
 var record: Dictionary
 var stage = -1
 var visuals: Node3D
@@ -39,6 +40,14 @@ func refresh(now: float) -> void:
 		visuals.remove_child(child)
 		child.queue_free()
 	hitbox.set_deferred("disabled",true)
+	if kind=="quad_wreck":
+		Quad.visual(visuals,true)
+		var shape = BoxShape3D.new()
+		shape.size = Vector3(1.45,1.28,2.35)
+		hitbox.set_deferred("shape",shape)
+		hitbox.set_deferred("position",Vector3(0,0.64,0))
+		hitbox.set_deferred("disabled",false)
+		return
 	if kind=="vehicle":
 		_vehicle_visual()
 		return
@@ -111,6 +120,8 @@ func _update_picker(kind: String) -> void:
 		size = Vector3(2.8,4.6,2.8)*ratio
 	elif kind in Farm.CROPS:
 		size = Vector3(0.9,0.8,0.9)
+	elif kind=="quad_wreck":
+		size = Vector3(1.6,1.4,2.5)
 	elif kind=="vehicle":
 		size = Vector3(2.0,1.65,4.0)
 	elif kind=="water":

@@ -44,6 +44,7 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 	if not base:
 		_generate_ruins()
 		_generate_vehicles(seed_value)
+		_generate_quad_wreck()
 	terrain = Terrain.new()
 	add_child(terrain)
 	terrain.setup(seed_value,base,profile,ruins,ground_color,vehicles)
@@ -142,8 +143,29 @@ func _generate_vehicles(seed_value: int) -> void:
 				facing += PI
 			vehicles.append({"kind":"vehicle","x":point.x,"z":point.y,"rotation":facing,
 				"hp":1,"looted":false,"items":{"iron":rng.randi_range(1,3),"water":rng.randi_range(0,2),
-				"wood":rng.randi_range(0,2),"ammo":rng.randi_range(0,5)}})
+				"wood":rng.randi_range(0,2),"ammo":rng.randi_range(0,5),"fuel":rng.randi_range(0,2)}})
 			break
+
+func _generate_quad_wreck() -> void:
+	if rng.randf()>0.40:
+		return
+	# Use the same reserved footprint system as roadside wrecks.
+	for attempt in range(35):
+		var angle = rng.randf()*TAU
+		var p = Vector2(cos(angle),sin(angle))*rng.randf_range(13.0,27.0)
+		var free = true
+		for house in ruins:
+			if p.distance_to(Vector2(float(house.x),float(house.z)))<Ruin.RADIUS+3.2:
+				free = false
+				break
+		for car in vehicles:
+			if p.distance_to(Vector2(float(car.x),float(car.z)))<6.0:
+				free = false
+				break
+		if not free:
+			continue
+		vehicles.append({"kind":"quad_wreck","x":p.x,"z":p.y,"rotation":angle,"hp":1,"looted":false,"items":{"iron":0}})
+		return
 
 func update_views(player: Vector3) -> void:
 	for house in ruin_nodes:
@@ -237,7 +259,7 @@ func spawn_resource(record: Dictionary, now: float) -> void:
 	var obj = ResourceNode.new()
 	obj.record = record
 	obj.position = Vector3(float(record["x"]),height_at(float(record.x),float(record.z)),float(record["z"]))
-	if record.kind=="vehicle":
+	if record.kind in ["vehicle","quad_wreck"]:
 		obj.rotation.y = float(record.get("rotation",0.0))
 	add_child(obj)
 	obj.refresh(now)

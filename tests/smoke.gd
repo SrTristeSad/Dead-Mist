@@ -286,6 +286,28 @@ func _run() -> void:
 		domestic_animal.hit(99)
 		if game.herd.size()!=herd_before-1:
 			failures.append("Domestic death persistence")
+	# Quad ownership, fuel, movement state and parking persistence.
+	var QuadScript = load("res://scripts/quad.gd")
+	var quad_data = QuadScript.normalize({"owned":true,"fuel":90.0,"x":99,"z":99})
+	var fuel_bag = {"fuel":2}
+	if quad_data.x!=3.2 or not QuadScript.refuel(quad_data,fuel_bag) or quad_data.fuel!=100.0 or fuel_bag.fuel!=1:
+		failures.append("Quad fuel and save validation")
+	QuadScript.consume(quad_data,100.0)
+	if absf(quad_data.fuel-82.0)>0.01:
+		failures.append("Quad consumption")
+	game.quad_data = quad_data
+	game.quad_in_base = true
+	game._restore_parked_quad()
+	if not is_instance_valid(game.parked_quad) or not game.parked_quad.is_in_group("quad_parked"):
+		failures.append("Quad parked model")
+	game.player.set_driving(true,0.0)
+	if not game.player.driving or not is_instance_valid(game.player.bike_visual) or game.player.visual.visible:
+		failures.append("Quad mount visual")
+	game.player.set_driving(false,0.0)
+	game._enter_zone(false)
+	game._enter_zone(true)
+	if not is_instance_valid(game.parked_quad) or not game.quad_data.owned:
+		failures.append("Quad base persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

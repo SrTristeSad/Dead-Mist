@@ -10,6 +10,12 @@ const Equipment = preload("res://scripts/equipment.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Atmosphere = preload("res://scripts/atmosphere.gd")
 const Weather = preload("res://scripts/weather.gd")
+const Quad = preload("res://scripts/quad.gd")
+const ParkedQuad = preload("res://scripts/parked_quad.gd")
+var quad_data = Quad.default_data()
+var parked_quad: Node3D
+var quad_in_base = true
+var hud_quad: Label
 var weather: Node3D
 var atmosphere: Node3D
 var lighting_timer = 0.0
@@ -49,7 +55,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0,"fuel":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -99,7 +105,7 @@ func _setup_input() -> void:
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
 		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
-		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4]
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -116,7 +122,13 @@ func _setup_environment() -> void:
 	atmosphere.update_clock(elapsed)
 
 func _enter_zone(base: bool) -> void:
+	_sync_quad()
 	if is_instance_valid(zone):
+		if quad_data.owned and not player.driving and not in_base and not quad_in_base:
+			quad_in_base = true
+			quad_data.x = 3.2
+			quad_data.z = 0.0
+		parked_quad = null
 		if in_base:
 			base_records = zone.records.duplicate(true)
 			if is_instance_valid(building):
@@ -145,6 +157,9 @@ func _enter_zone(base: bool) -> void:
 		for record in building.records:
 			var pos = building.position_of(record)
 			zone.spawn_exclusions.append(Vector2(pos.x,pos.z))
+	if quad_data.owned and not player.driving and quad_in_base==base:
+		_restore_parked_quad()
+		zone.spawn_exclusions.append(Vector2(parked_quad.position.x,parked_quad.position.z))
 	zone.populate(player,elapsed,_take_damage)
 	if base:
 		_place_herd()
@@ -191,6 +206,11 @@ func _process(delta: float) -> void:
 		reload_weapon()
 	if Input.is_action_just_pressed("inventory"):
 		toggle_inventory()
+	_sync_quad()
+	if Input.is_action_just_pressed("quad_mount"):
+		toggle_quad()
+	if Input.is_action_just_pressed("quad_fuel"):
+		refuel_quad()
 	message_time = maxf(0.0,message_time-delta)
 	if message_time <= 0.0:
 		hud_message.text = ""
@@ -202,6 +222,12 @@ func _process(delta: float) -> void:
 		health = 100.0
 		hunger = 65.0
 		thirst = 65.0
+		if player.driving:
+			_sync_quad()
+			player.set_driving(false)
+			quad_in_base = true
+			quad_data.x = 3.2
+			quad_data.z = 0.0
 		_enter_zone(true)
 		_notice("Você caiu. De volta ao abrigo.")
 	if Vector2(player.position.x,player.position.z).length() >= Zone.RADIUS:
@@ -303,6 +329,8 @@ func _physics_process(_delta: float) -> void:
 	click_world(point)
 
 func click_world(screen: Vector2) -> void:
+	if player.driving:
+		return
 	var start = camera.project_ray_origin(screen)
 	var end = start+camera.project_ray_normal(screen)*150.0
 	var query = PhysicsRayQueryParameters3D.create(start,end,1|4|8|16)
@@ -313,6 +341,9 @@ func click_world(screen: Vector2) -> void:
 	var obj = hit.collider
 	if obj is Area3D and obj.is_in_group("resource_picker"):
 		obj = obj.get_parent()
+	if obj.is_in_group("quad_parked"):
+		mount_quad()
+		return
 	if obj.has_meta("defense_key") and is_instance_valid(building):
 		var record = building.defense_record(str(obj.get_meta("defense_key")))
 		if not record.is_empty():
@@ -347,6 +378,9 @@ func _add_item(kind: String, amount: int) -> void:
 	bag[kind] = int(bag.get(kind,0))+amount
 
 func gather(selected: Node3D = null) -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if gather_time>0.0 or attack_time>0.0 or reload_left>0.0:
 		return
 	var obj = selected if is_instance_valid(selected) else _nearest("resources",3.0)
@@ -356,6 +390,9 @@ func gather(selected: Node3D = null) -> void:
 	if not obj.is_in_group("resources"):
 		return
 	var kind = str(obj.record["kind"])
+	if kind=="quad_wreck":
+		recover_quad(obj)
+		return
 	var reach = 3.5 if kind=="vehicle" else 3.0
 	if player.global_position.distance_to(obj.global_position)>reach:
 		_notice("Aproxime-se do recurso para coletar.")
@@ -483,6 +520,9 @@ func _combat_target(reach: float) -> Node3D:
 	return null
 
 func attack(selected: Node3D = null) -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if attack_time>0.0 or gather_time>0.0 or reload_left>0.0:
 		return
 	var item = equipped
@@ -607,6 +647,8 @@ func _place_herd() -> void:
 func _build_obstacles() -> Array:
 	var all = get_tree().get_nodes_in_group("zombies")
 	all.append_array(get_tree().get_nodes_in_group("animals"))
+	if is_instance_valid(parked_quad):
+		all.append(parked_quad)
 	return all
 
 func _near_animal(distance: float, domestic_only: bool = false, wild_only: bool = false) -> Node3D:
@@ -625,6 +667,9 @@ func _animal_reachable(animal: Node3D) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func animal_action() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	var animal = _near_animal(2.8)
 	if animal==null or not _animal_reachable(animal):
 		_notice("Aproxime-se de um animal.")
@@ -652,6 +697,9 @@ func animal_action() -> void:
 	save_game()
 
 func collect_eggs() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	var animal = _near_animal(3.0,true)
 	if animal==null or not _animal_reachable(animal):
 		_notice("Aproxime-se de uma galinha doméstica.")
@@ -680,6 +728,9 @@ func _take_damage(amount: float) -> void:
 	_notice("Você foi atacado!")
 
 func plant() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if not in_base:
 		_notice("Plante na região permanente da base.")
 		return
@@ -710,6 +761,9 @@ func plant() -> void:
 	save_game()
 
 func water_tree() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	var obj: Node3D = null
 	var best = 4.0
 	for candidate in get_tree().get_nodes_in_group("resources"):
@@ -762,6 +816,9 @@ func next_crop() -> void:
 	_notice("Plantio: "+Farm.NAMES[Farm.CROPS[crop_selection]])
 
 func plant_crop() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if not in_base:
 		_notice("Plante alimentos na base permanente.")
 		return
@@ -804,6 +861,9 @@ func next_cooking() -> void:
 	_notice("Receita: "+Farm.NAMES[Farm.COOK_RECIPES[cooking_selection]])
 
 func cook_food() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	var fire = station("campfire")
 	if fire.is_empty():
 		_notice("Aproxime-se de uma fogueira.")
@@ -825,6 +885,9 @@ func next_storage() -> void:
 	_notice("Selecionado: "+Farm.NAMES[Farm.STORAGE[storage_selection]])
 
 func transfer_storage(depositing: bool) -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	var chest = station("chest")
 	if chest.is_empty():
 		_notice("Aproxime-se de um baú.")
@@ -840,6 +903,9 @@ func transfer_storage(depositing: bool) -> void:
 	save_game()
 
 func craft(tool: String) -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if not RECIPES.has(tool):
 		return
 	if int(bag[tool])>0:
@@ -874,6 +940,9 @@ func rotate_build() -> void:
 		building.facing = (building.facing+1)%4
 
 func place_build() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if not is_instance_valid(building) or not building.mode:
 		return
 	if building.place(player,zone.records,_build_obstacles(),bag):
@@ -883,6 +952,9 @@ func place_build() -> void:
 		_notice("Local inválido ou materiais insuficientes.")
 
 func open_door() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if is_instance_valid(building) and building.toggle_door(player,_build_obstacles()):
 		save_game()
 		_notice("Porta acionada.")
@@ -895,6 +967,9 @@ func _defense_changed(kind: String,destroyed: bool) -> void:
 		save_game()
 
 func repair_structure() -> void:
+	if is_instance_valid(player) and player.driving:
+		_notice("Desça do quadriciclo primeiro.")
+		return
 	if not is_instance_valid(building):
 		_notice("Reparos disponíveis na base.")
 		return
@@ -909,13 +984,18 @@ func repair_structure() -> void:
 		_notice("O reparo precisa de 1 madeira.")
 
 func save_game() -> void:
+	_sync_quad()
 	if testing:
 		return
 	if in_base and is_instance_valid(zone):
 		base_records = zone.records.duplicate(true)
 	if in_base and is_instance_valid(building):
 		structures = building.records.duplicate(true)
-	var payload = {"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
+	var saved_quad = quad_data.duplicate(true)
+	if player.driving or not quad_in_base:
+		saved_quad.x = 3.2
+		saved_quad.z = 0.0
+	var payload = {"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -934,6 +1014,9 @@ func _load_game() -> void:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
 	if not data is Dictionary or int(data.get("version",0))!=1:
 		return
+	var stored_quad = data.get("quad",{})
+	if stored_quad is Dictionary:
+		quad_data = Quad.normalize(stored_quad)
 	base_seed = int(data.get("base_seed",base_seed))
 	base_records = data.get("base_records",null)
 	var saved_herd = data.get("herd",[])
@@ -958,7 +1041,7 @@ func _load_game() -> void:
 	expedition = int(data.get("expedition",0))
 
 func _resource_name(kind: String) -> String:
-	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata","loot":"caixa de suprimentos","vehicle":"carro abandonado"}.get(kind,kind)
+	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata","loot":"caixa de suprimentos","vehicle":"carro abandonado","quad_wreck":"quadriciclo avariado"}.get(kind,kind)
 
 func _notice(text: String) -> void:
 	if is_instance_valid(hud_message):
@@ -1015,8 +1098,9 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.13"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.14"
 	hud_clock = _label(info,16)
+	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
@@ -1070,6 +1154,8 @@ func _make_hud() -> void:
 	_button(build_buttons,"2 • Picareta",func(): craft("pickaxe"))
 	_button(build_buttons,"3 • Lança",func(): craft("spear"))
 	_button(build_buttons,"4 • Reparar",repair_structure)
+	_button(build_buttons,"5 • Quadriciclo",toggle_quad)
+	_button(build_buttons,"6 • Abastecer",refuel_quad)
 	var farm_buttons = GridContainer.new()
 	farm_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	farm_buttons.columns = 6
@@ -1095,6 +1181,7 @@ func _make_hud() -> void:
 	inventory_panel.setup(equip_item,toggle_inventory)
 
 func _update_hud() -> void:
+	hud_quad.text = "Quadriciclo: %d%% combustível | Reserva: %d | %s" % [int(quad_data.fuel),bag.fuel,"5 descer • 6 abastecer" if player.driving else "5 montar"] if quad_data.owned else "Quadriciclo: procure um abandonado • 5 ferros para recuperar"
 	hud_clock.text = Atmosphere.clock_text(elapsed)+" • "+weather.description()
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
@@ -1148,3 +1235,131 @@ func _update_hud() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_game()
+
+func _sync_quad() -> void:
+	if not is_instance_valid(player) or not player.driving:
+		return
+	quad_data.fuel = clampf(player.drive_fuel,0.0,Quad.CAPACITY)
+	player.distance_driven = 0.0
+
+func _park_clear(point: Vector3,radius: float,exclude: Array[RID] = []) -> bool:
+	var shape = CapsuleShape3D.new()
+	shape.radius = radius
+	shape.height = maxf(1.8,radius*2.0)
+	var query = PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY,point+Vector3.UP*shape.height*0.5)
+	query.collision_mask = 1|4|8
+	query.exclude = exclude
+	return get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func _restore_parked_quad() -> void:
+	var point = Vector3(float(quad_data.x),0,float(quad_data.z))
+	# Legacy save recovery keeps a guaranteed landing area separate from structures.
+	if in_base and (point.length()<2.4 or point.length()>30.0):
+		point = Vector3(3.2,0,0)
+	quad_data.x = point.x
+	quad_data.z = point.z
+	point.y = zone.height_at(point.x,point.z)
+	parked_quad = ParkedQuad.new()
+	parked_quad.yaw = float(quad_data.yaw)
+	parked_quad.position = point
+	zone.add_child(parked_quad)
+
+func recover_quad(wreck: Node3D) -> void:
+	if quad_data.owned:
+		_notice("Você já possui um quadriciclo.")
+		return
+	if player.position.distance_to(wreck.position)>3.0:
+		_notice("Aproxime-se do quadriciclo.")
+		return
+	var ray = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.7,wreck.global_position+Vector3.UP*0.7,1,[wreck.get_rid()])
+	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		_notice("Um obstáculo bloqueia o quadriciclo.")
+		return
+	if int(bag.iron)<Quad.REPAIR_IRON:
+		_notice("Recuperação: precisa de 5 ferros.")
+		return
+	bag.iron -= Quad.REPAIR_IRON
+	quad_data.owned = true
+	quad_data.fuel = 25.0
+	quad_in_base = in_base
+	quad_data.x = wreck.position.x
+	quad_data.z = wreck.position.z
+	quad_data.yaw = wreck.rotation.y
+	zone.remove_resource(wreck)
+	_restore_parked_quad()
+	_notice("Quadriciclo recuperado. 5 para montar.")
+	save_game()
+
+func toggle_quad() -> void:
+	if player.driving:
+		dismount_quad()
+	else:
+		mount_quad()
+
+func mount_quad() -> void:
+	if player.driving:
+		return
+	if not is_instance_valid(parked_quad) or player.position.distance_to(parked_quad.position)>3.0:
+		_notice("Aproxime-se do seu quadriciclo.")
+		return
+	var ray = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.7,parked_quad.global_position+Vector3.UP*0.7,1,[parked_quad.get_rid()])
+	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		_notice("Um obstáculo bloqueia o acesso.")
+		return
+	var point = parked_quad.position+Vector3.UP*0.1
+	var yaw = parked_quad.rotation.y
+	zone.remove_child(parked_quad)
+	parked_quad.queue_free()
+	parked_quad = null
+	player.position = point
+	player.set_driving(true,yaw)
+	player.drive_fuel = float(quad_data.fuel)
+	reload_left = 0.0
+	if is_instance_valid(building):
+		building.mode = false
+	_notice("WASD dirige. 5 desce • 6 abastece.")
+	save_game()
+
+func dismount_quad() -> void:
+	if not player.driving:
+		return
+	_sync_quad()
+	var yaw = player.bike_visual.rotation.y
+	var origin = player.position
+	for side in [1.0,-1.0,2.0,-2.0]:
+		var offset = Vector3.RIGHT.rotated(Vector3.UP,yaw)*signf(side)*1.7 if absf(side)==1.0 else Vector3.FORWARD.rotated(Vector3.UP,yaw)*signf(side)*2.0
+		var point = origin+offset
+		if Vector2(point.x,point.z).length()>34.0:
+			continue
+		point.y = zone.height_at(point.x,point.z)+0.15
+		if absf(point.y-origin.y)>0.9 or not _park_clear(point,0.38):
+			continue
+		var ray = PhysicsRayQueryParameters3D.create(origin+Vector3.UP*0.7,point+Vector3.UP*0.7,1)
+		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			continue
+		quad_data.x = origin.x
+		quad_data.z = origin.z
+		quad_data.yaw = yaw
+		quad_in_base = in_base
+		player.set_driving(false,yaw)
+		player.position = point
+		_restore_parked_quad()
+		_notice("Quadriciclo estacionado.")
+		save_game()
+		return
+	_notice("Sem espaço para descer. Estacione em área livre.")
+
+func refuel_quad() -> void:
+	if not player.driving and (not is_instance_valid(parked_quad) or player.position.distance_to(parked_quad.position)>3.0):
+		_notice("Aproxime-se do quadriciclo.")
+		return
+	_sync_quad()
+	if Quad.refuel(quad_data,bag):
+		if player.driving:
+			player.drive_fuel = float(quad_data.fuel)
+		_notice("Combustível: %d%%" % int(quad_data.fuel))
+		save_game()
+	else:
+		_notice("Tanque cheio ou sem combustível na mochila.")
