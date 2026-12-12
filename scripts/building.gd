@@ -6,11 +6,11 @@ signal defense_changed(kind: String, destroyed: bool)
 const RESISTANCE = {"wall":90,"door":65,"fence":45,"gate":55}
 const REPAIR_AMOUNT = 25
 const Farm = preload("res://scripts/farm.gd")
-const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch","workbench"]
+const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch","workbench","feeder"]
 const EDGES = ["wall","door","fence","gate"]
-const STATIONS = ["campfire","chest","torch","workbench"]
-const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha","workbench":"Bancada"}
-const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1},"workbench":{"wood":8,"iron":3}}
+const STATIONS = ["campfire","chest","torch","workbench","feeder"]
+const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha","workbench":"Bancada","feeder":"Comedouro"}
+const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1},"workbench":{"wood":8,"iron":3},"feeder":{"wood":4,"stone":2}}
 var records: Array = []
 var nodes: Dictionary = {}
 var preview: Node3D
@@ -106,6 +106,8 @@ func update_preview(player: Node3D,resources: Array,enemies: Array,bag: Dictiona
 	var size = Vector3(2.95,0.13,2.95) if candidate.kind=="floor" else Vector3(2.95,2.4,0.18)
 	if candidate.kind in STATIONS:
 		size = Vector3(1.35,0.85,1.15)
+	if candidate.kind=="feeder":
+		size = Vector3(1.6,0.65,0.85)
 	if candidate.kind=="workbench":
 		size = Vector3(1.9,1.25,0.9)
 	if candidate.kind=="torch":
@@ -169,6 +171,9 @@ func _spawn(r: Dictionary) -> void:
 		node.add_child(label)
 		_update_integrity(r)
 	var wood = Color("#786044")
+	if r.kind=="feeder":
+		_spawn_feeder(node,wood)
+		return
 	if r.kind=="workbench":
 		_spawn_workbench(node,wood)
 		return
@@ -405,3 +410,29 @@ func _spawn_workbench(node: Node3D,wood: Color) -> void:
 	for child in node.get_children():
 		if child is StaticBody3D:
 			child.add_to_group("workbench")
+
+func _spawn_feeder(node: Node3D,wood: Color) -> void:
+	Art.box(node,Vector3(1.55,0.14,0.78),wood.darkened(0.12),Vector3(0,0.22,0))
+	for side in [-1,1]:
+		Art.box(node,Vector3(1.6,0.33,0.11),wood,Vector3(0,0.42,side*0.36))
+		Art.box(node,Vector3(0.12,0.33,0.72),wood.lightened(0.05),Vector3(side*0.74,0.42,0))
+		for z in [-0.26,0.26]:
+			Art.box(node,Vector3(0.13,0.22,0.13),wood.darkened(0.18),Vector3(side*0.62,0.11,z))
+	_solid(node,Vector3(1.6,0.58,0.82),Vector3(0,0.29,0))
+	for child in node.get_children():
+		if child is StaticBody3D:
+			child.add_to_group("feeder")
+	var food = Art.box(node,Vector3(1.30,0.07,0.53),Color("#bb9b68"),Vector3(0,0.32,0))
+	food.name = "FeedFill"
+	food.visible = false
+
+func update_feeder(record: Dictionary) -> void:
+	var node = nodes.get(key_of(record))
+	if not is_instance_valid(node):
+		return
+	var fill = node.get_node_or_null("FeedFill")
+	if fill!=null:
+		var stock = record.get("feed",{})
+		var total = int(stock.get("berries",0))+int(stock.get("carrot",0))
+		fill.visible = total>0
+		fill.position.y = 0.31+0.17*clampf(float(total)/20.0,0.0,1.0)

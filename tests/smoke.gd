@@ -385,6 +385,42 @@ func _run() -> void:
 				has_bench = true
 		if not has_bench:
 			failures.append("Workbench persistence")
+	# Feed storage, animal-specific food, expiration and capacity.
+	var Feed = load("res://scripts/husbandry.gd")
+	var feeder = {"kind":"feeder"}
+	var feed_bag = {"berries":30,"carrot":10}
+	if Feed.transfer_feed(feeder,feed_bag,"berries",true,18)!=18 or Feed.transfer_feed(feeder,feed_bag,"carrot",true,5)!=2:
+		failures.append("Feeder capacity")
+	var fed_hen = Feed.make("chicken",true,0.0)
+	var fed_rabbit = Feed.make("rabbit",true,0.0)
+	if not Feed.feed_at_feeder(fed_hen,feeder,0.0) or feeder.feed.berries!=17 or not Feed.feed_at_feeder(fed_rabbit,feeder,0.0) or feeder.feed.carrot!=1:
+		failures.append("Species feed")
+	if Feed.feed_at_feeder(fed_hen,feeder,1.0) or Feed.transfer_feed(feeder,feed_bag,"carrot",false,5)!=1:
+		failures.append("Feeder duplicate consumption")
+	if Feed.feed_at_feeder(fed_rabbit,feeder,180.0) or not Feed.feed_at_feeder(fed_hen,feeder,180.0):
+		failures.append("Feeder expiration")
+	game.zone.records.clear()
+	game.bag.wood = 20
+	game.bag.stone = 10
+	game.player.position = Vector3(-21,0.1,-5.9)
+	game.player.visual.rotation.y = 0.0
+	game.building.selection = 9
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Feeder placement")
+	else:
+		var built_feeder = game.building.records.back()
+		if game.bag.wood!=16 or game.bag.stone!=8:
+			failures.append("Feeder cost")
+		game.bag.berries = 5
+		Feed.transfer_feed(built_feeder,game.bag,"berries",true)
+		game._enter_zone(false)
+		game._enter_zone(true)
+		var restored = false
+		for structure in game.building.records:
+			if structure.kind=="feeder" and structure.get("feed",{}).get("berries",0)==5:
+				restored = true
+		if not restored:
+			failures.append("Feeder save persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

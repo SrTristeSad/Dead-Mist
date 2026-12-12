@@ -8,6 +8,9 @@ const EGG_TIME = 45.0
 const MATURE_TIME = 90.0
 const BREED_TIME = 120.0
 const MAX_EGGS = 4
+const FEEDER_CAPACITY = 20
+const FEEDER_RANGE = 4.0
+const FEEDER_FOODS = ["berries","carrot"]
 
 static func make(kind: String, female: bool, now: float, juvenile: bool = false) -> Dictionary:
 	return {"kind":kind,"female":female,"adult_at":now+MATURE_TIME if juvenile else now,
@@ -16,7 +19,7 @@ static func make(kind: String, female: bool, now: float, juvenile: bool = false)
 static func feed(record: Dictionary, bag: Dictionary, now: float) -> bool:
 	if float(record.get("fed_until",0.0))>now:
 		return false
-	var food = "carrot" if record.kind=="rabbit" else "berries"
+	var food = food_for(str(record.kind))
 	if int(bag.get(food,0))<1:
 		return false
 	bag[food] = int(bag[food])-1
@@ -55,3 +58,41 @@ static func tick(herd: Array, now: float, rng: RandomNumberGenerator) -> int:
 			break
 	herd.append_array(births)
 	return births.size()
+
+static func food_for(kind: String) -> String:
+	return "carrot" if kind=="rabbit" else "berries"
+
+static func feeder_stock(record: Dictionary) -> Dictionary:
+	var stored = record.get("feed",{})
+	var stock = {}
+	var space = FEEDER_CAPACITY
+	for food in FEEDER_FOODS:
+		var amount = clampi(int(stored.get(food,0)),0,space) if stored is Dictionary else 0
+		stock[food] = amount
+		space -= amount
+	record["feed"] = stock
+	return stock
+
+static func feeder_total(stock: Dictionary) -> int:
+	return int(stock.get("berries",0))+int(stock.get("carrot",0))
+
+static func transfer_feed(record: Dictionary,bag: Dictionary,food: String,deposit: bool,count: int = 5) -> int:
+	if record.get("kind","")!="feeder" or not food in FEEDER_FOODS:
+		return 0
+	var stock = feeder_stock(record)
+	var source = bag if deposit else stock
+	var destination = stock if deposit else bag
+	var amount = mini(maxi(count,0),maxi(0,int(source.get(food,0))))
+	if deposit:
+		amount = mini(amount,FEEDER_CAPACITY-feeder_total(stock))
+	if amount<=0:
+		return 0
+	source[food] = int(source.get(food,0))-amount
+	destination[food] = int(destination.get(food,0))+amount
+	return amount
+
+static func feed_at_feeder(animal: Dictionary,feeder: Dictionary,now: float) -> bool:
+	if feeder.get("kind","")!="feeder":
+		return false
+	var stock = feeder_stock(feeder)
+	return feed(animal,stock,now)

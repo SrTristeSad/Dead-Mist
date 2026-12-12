@@ -33,6 +33,8 @@ var inventory_panel: PanelContainer
 var pending_clicks: Array[Vector2] = []
 var herd: Array = []
 var herd_timer = 0.0
+var feeder_panel: PanelContainer
+var feeder_status: Label
 var base_spawn_left = 70.0
 var cooking_selection = 0
 var hud_animals: Label
@@ -110,7 +112,7 @@ func _setup_input() -> void:
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
 		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
-		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6]
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -142,6 +144,8 @@ func _enter_zone(base: bool) -> void:
 		remove_child(zone)
 		zone.queue_free()
 	pending_clicks.clear()
+	if is_instance_valid(feeder_panel):
+		feeder_panel.visible = false
 	in_base = base
 	if base:
 		base_spawn_left = rng.randf_range(55.0,85.0)
@@ -222,6 +226,8 @@ func _process(delta: float) -> void:
 		toggle_quad()
 	if Input.is_action_just_pressed("quad_fuel"):
 		refuel_quad()
+	if Input.is_action_just_pressed("feeder"):
+		toggle_feeder()
 	message_time = maxf(0.0,message_time-delta)
 	if message_time <= 0.0:
 		hud_message.text = ""
@@ -290,6 +296,7 @@ func _process(delta: float) -> void:
 		var births = Herd.tick(herd,elapsed,rng)
 		if in_base:
 			_place_herd()
+			_update_feeders()
 		if births>0:
 			_notice("Nasceu um filhote na sua criação!")
 		for animal in get_tree().get_nodes_in_group("animals"):
@@ -340,7 +347,7 @@ func _physics_process(_delta: float) -> void:
 	click_world(point)
 
 func click_world(screen: Vector2) -> void:
-	if player.driving:
+	if player.driving or feeder_panel.visible:
 		return
 	var start = camera.project_ray_origin(screen)
 	var end = start+camera.project_ray_normal(screen)*150.0
@@ -352,6 +359,12 @@ func click_world(screen: Vector2) -> void:
 	var obj = hit.collider
 	if obj is Area3D and obj.is_in_group("resource_picker"):
 		obj = obj.get_parent()
+	if obj.is_in_group("feeder"):
+		if player.global_position.distance_to(obj.global_position)<3.4:
+			toggle_feeder()
+		else:
+			_notice("Aproxime-se do comedouro.")
+		return
 	if obj.is_in_group("workbench"):
 		if _bench_available() and player.global_position.distance_to(obj.global_position)<3.4:
 			inventory_panel.visible = true
@@ -1171,7 +1184,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.16"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.17"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1229,6 +1242,7 @@ func _make_hud() -> void:
 	_button(build_buttons,"4 • Reparar",repair_structure)
 	_button(build_buttons,"5 • Quadriciclo",toggle_quad)
 	_button(build_buttons,"6 • Abastecer",refuel_quad)
+	_button(build_buttons,"7 • Comedouro",toggle_feeder)
 	var farm_buttons = GridContainer.new()
 	farm_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	farm_buttons.columns = 6
@@ -1252,6 +1266,7 @@ func _make_hud() -> void:
 	inventory_panel.offset_right = -20
 	inventory_panel.offset_top = 16
 	inventory_panel.setup(equip_item,toggle_inventory,craft,craft_ammo,maintain_equipment)
+	_make_feeder_panel(root)
 
 func _update_hud() -> void:
 	hud_quad.text = "Quadriciclo: %d%% combustível | Reserva: %d | %s" % [int(quad_data.fuel),bag.fuel,"5 descer • 6 abastecer" if player.driving else "5 montar"] if quad_data.owned else "Quadriciclo: procure um abandonado • 5 ferros para recuperar"
@@ -1274,6 +1289,7 @@ func _update_hud() -> void:
 	if inventory_panel.visible:
 		_refresh_inventory()
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
+	_refresh_feeder_panel()
 	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
 	var nearby = _near_animal(3.0)
 	if nearby!=null:
@@ -1286,6 +1302,10 @@ func _update_hud() -> void:
 		var items = chest.get("items",{})
 		var selected = Farm.STORAGE[storage_selection]
 		hud_station.text = "Baú %d/%d | %s: %d | L troca, J guarda, U retira" % [Farm.storage_total(items),Farm.CHEST_CAPACITY,Farm.NAMES[selected],int(items.get(selected,0))]
+	var nearby_feeder = station("feeder")
+	if not nearby_feeder.is_empty():
+		var stock = nearby_feeder.get("feed",{})
+		hud_station.text += (" | " if hud_station.text!="" else "")+"Comedouro %d/%d • 7 gerencia" % [Herd.feeder_total(stock),Herd.FEEDER_CAPACITY]
 	if _bench_available():
 		hud_station.text += (" | " if hud_station.text!="" else "")+"Bancada: TAB para manutenção"
 	var fire = station("campfire")
@@ -1473,3 +1493,137 @@ func maintain_equipment(upgrading: bool) -> void:
 		_:
 			_notice("Equipe o machado ou a picareta.")
 	_refresh_inventory()
+
+func _make_feeder_panel(root: Control) -> void:
+	feeder_panel = PanelContainer.new()
+	root.add_child(feeder_panel)
+	feeder_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	feeder_panel.offset_left = -360
+	feeder_panel.offset_right = -20
+	feeder_panel.offset_top = 16
+	var margin = MarginContainer.new()
+	for edge in ["top","bottom","left","right"]:
+		margin.add_theme_constant_override("margin_"+edge,12)
+	feeder_panel.add_child(margin)
+	var layout = VBoxContainer.new()
+	margin.add_child(layout)
+	var title = _label(layout,22)
+	title.text = "COMEDOURO"
+	feeder_status = _label(layout,15)
+	var description = _label(layout,13)
+	description.text = "Galinhas: frutos | Coelhos: cenouras"
+	_button(layout,"Guardar 5 frutos",_transfer_feed.bind("berries",true))
+	_button(layout,"Guardar 5 cenouras",_transfer_feed.bind("carrot",true))
+	_button(layout,"Retirar 5 frutos",_transfer_feed.bind("berries",false))
+	_button(layout,"Retirar 5 cenouras",_transfer_feed.bind("carrot",false))
+	_button(layout,"Definir lar do animal próximo",_assign_animal_home)
+	_button(layout,"Fechar",toggle_feeder)
+	feeder_panel.visible = false
+
+func _accessible_feeder() -> Dictionary:
+	if not in_base or not is_instance_valid(building) or player.driving:
+		return {}
+	var record = station("feeder")
+	if record.is_empty():
+		return {}
+	var point = building.position_of(record)+Vector3.UP*0.8
+	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.85,point,1)
+	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+		return {}
+	return record
+
+func toggle_feeder() -> void:
+	if not is_instance_valid(feeder_panel):
+		return
+	if feeder_panel.visible:
+		feeder_panel.visible = false
+		return
+	if _accessible_feeder().is_empty():
+		_notice("Aproxime-se de um comedouro acessível.")
+		return
+	inventory_panel.visible = false
+	feeder_panel.visible = true
+	_refresh_feeder_panel()
+
+func _refresh_feeder_panel() -> void:
+	if not is_instance_valid(feeder_panel) or not feeder_panel.visible:
+		return
+	var record = _accessible_feeder()
+	if record.is_empty():
+		feeder_panel.visible = false
+		return
+	var stock = record.get("feed",{})
+	feeder_status.text = "Estoque: %d/%d\nFrutos: %d | Cenouras: %d\nMochila: %d frutos | %d cenouras" % [Herd.feeder_total(stock),Herd.FEEDER_CAPACITY,int(stock.get("berries",0)),int(stock.get("carrot",0)),bag.berries,bag.carrot]
+
+func _transfer_feed(food: String,deposit: bool) -> void:
+	var record = _accessible_feeder()
+	if record.is_empty():
+		_notice("Comedouro fora do alcance.")
+		return
+	var amount = Herd.transfer_feed(record,bag,food,deposit)
+	if amount>0:
+		building.update_feeder(record)
+		_notice(("%d guardados: " if deposit else "%d retirados: ") % amount+Farm.NAMES[food])
+		save_game()
+	else:
+		_notice("Sem alimento disponível ou comedouro cheio.")
+	_refresh_feeder_panel()
+
+func _assign_animal_home() -> void:
+	var record = _accessible_feeder()
+	if record.is_empty():
+		return
+	var point = building.position_of(record)
+	var best: Node3D = null
+	var distance = 4.0
+	for animal in get_tree().get_nodes_in_group("animals"):
+		if not animal.domestic or animal.is_queued_for_deletion() or animal.fleeing:
+			continue
+		var d = animal.global_position.distance_to(player.global_position)
+		if d<distance and animal.global_position.distance_to(point)<=Herd.FEEDER_RANGE and _animal_reachable(animal):
+			best = animal
+			distance = d
+	if best==null:
+		_notice("Aproxime um animal doméstico do comedouro.")
+		return
+	# The home is the animal's current reachable position, not a teleport.
+	best.home = best.position
+	best.record["x"] = best.position.x
+	best.record["z"] = best.position.z
+	_notice("Novo lar: "+Herd.LABELS[best.record.kind]+".")
+	save_game()
+
+func _update_feeders() -> void:
+	if not is_instance_valid(building):
+		return
+	var feeders: Array = []
+	for record in building.records:
+		if record.kind=="feeder":
+			feeders.append(record)
+			building.update_feeder(record)
+	if feeders.is_empty():
+		return
+	var fed = false
+	for animal in get_tree().get_nodes_in_group("animals"):
+		if not animal.domestic or animal.is_queued_for_deletion() or animal.fleeing or float(animal.record.fed_until)>elapsed:
+			continue
+		var nearest: Dictionary = {}
+		var best = Herd.FEEDER_RANGE
+		var food = Herd.food_for(str(animal.record.kind))
+		for record in feeders:
+			if int(record.get("feed",{}).get(food,0))<=0:
+				continue
+			var point = building.position_of(record)
+			var distance = animal.global_position.distance_to(point)
+			if distance>=best:
+				continue
+			var query = PhysicsRayQueryParameters3D.create(animal.global_position+Vector3.UP*0.45,point+Vector3.UP*0.8,1)
+			if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+				continue
+			nearest = record
+			best = distance
+		if not nearest.is_empty() and Herd.feed_at_feeder(animal.record,nearest,elapsed):
+			building.update_feeder(nearest)
+			fed = true
+	if fed:
+		save_game()
