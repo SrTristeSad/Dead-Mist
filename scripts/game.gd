@@ -4,6 +4,12 @@ const Zone = preload("res://scripts/zone.gd")
 const Player = preload("res://scripts/player.gd")
 const Building = preload("res://scripts/building.gd")
 const Farm = preload("res://scripts/farm.gd")
+const Herd = preload("res://scripts/husbandry.gd")
+const Animal = preload("res://scripts/animal.gd")
+var herd: Array = []
+var herd_timer = 0.0
+var cooking_selection = 0
+var hud_animals: Label
 var crop_selection = 0
 var storage_selection = 0
 var hud_food: Label
@@ -27,7 +33,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -66,7 +72,8 @@ func _setup_input() -> void:
 		"water_tree":[KEY_R],"eat":[KEY_Q],"drink":[KEY_G],"save_game":[KEY_F5],
 		"build_mode":[KEY_B],"build_next":[KEY_N],"build_rotate":[KEY_V],"build_place":[KEY_C],"door":[KEY_T],
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
-		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U]
+		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
+		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -116,6 +123,9 @@ func _enter_zone(base: bool) -> void:
 		building = Building.new()
 		zone.add_child(building)
 		building.restore(structures)
+		_place_herd()
+	else:
+		_spawn_wildlife()
 	camera.position = player.position+camera_offset
 	camera.look_at(player.position+Vector3.UP*0.7,Vector3.UP)
 	if base:
@@ -177,6 +187,23 @@ func _process(delta: float) -> void:
 	for tool in ["axe","pickaxe","spear"]:
 		if Input.is_action_just_pressed("craft_"+tool):
 			craft(tool)
+	if Input.is_action_just_pressed("animal_action"):
+		animal_action()
+	if Input.is_action_just_pressed("egg_collect"):
+		collect_eggs()
+	if Input.is_action_just_pressed("cook_next"):
+		next_cooking()
+	herd_timer += delta
+	if herd_timer>=1.0:
+		herd_timer = 0.0
+		var births = Herd.tick(herd,elapsed,rng)
+		if in_base:
+			_place_herd()
+		if births>0:
+			_notice("Nasceu um filhote na sua criação!")
+		for animal in get_tree().get_nodes_in_group("animals"):
+			if animal.domestic:
+				animal.set_juvenile(elapsed<float(animal.record.adult_at))
 	if Input.is_action_just_pressed("crop_next"):
 		next_crop()
 	if Input.is_action_just_pressed("crop_plant"):
@@ -191,7 +218,7 @@ func _process(delta: float) -> void:
 		transfer_storage(false)
 	if is_instance_valid(building):
 		building.update_stations(elapsed)
-		building.update_preview(player,zone.records,get_tree().get_nodes_in_group("zombies"),bag)
+		building.update_preview(player,zone.records,_build_obstacles(),bag)
 	refresh_time += delta
 	if refresh_time >= 0.5:
 		refresh_time = 0.0
@@ -274,7 +301,7 @@ func attack() -> void:
 	attack_time = 0.45
 	var enemy = _nearest("zombies",2.4)
 	if enemy == null:
-		_notice("Nenhum zumbi ao alcance.")
+		_hunt()
 		return
 	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP,enemy.global_position+Vector3.UP,1)
 	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
@@ -284,6 +311,155 @@ func attack() -> void:
 		_notice("Zumbi eliminado.")
 	else:
 		_notice("Golpe acertou o zumbi.")
+
+func _spawn_wildlife() -> void:
+	var count = zone.rng.randi_range(0,9)
+	for i in range(count):
+		var p = zone._free_point(9.0,28.0)
+		if p==Vector2.ZERO:
+			continue
+		var occupied = false
+		for animal in get_tree().get_nodes_in_group("animals"):
+			if Vector2(animal.position.x,animal.position.z).distance_to(p)<2.0:
+				occupied = true
+				break
+		if occupied:
+			continue
+		var kind = Herd.SPECIES[zone.rng.randi_range(0,Herd.SPECIES.size()-1)]
+		var record = Herd.make(kind,zone.rng.randf()<0.5,elapsed)
+		record["x"] = p.x
+		record["z"] = p.y
+		_spawn_animal(record,false)
+
+func _spawn_animal(record: Dictionary,domestic: bool) -> void:
+	var animal = Animal.new()
+	animal.record = record
+	animal.domestic = domestic
+	animal.target = player
+	animal.juvenile = elapsed<float(record.adult_at)
+	animal.position = Vector3(float(record.x),0.1,float(record.z))
+	zone.add_child(animal)
+
+func _place_herd() -> void:
+	if not in_base:
+		return
+	for record in herd:
+		if not record.has("x"):
+			# Keep the landing area and structures clear; prefer a shared pasture.
+			for i in range(140):
+				var a = i*2.399963
+				var radius = 6.0+float(i%12)*0.48
+				var p = Vector2(cos(a),sin(a))*radius+Vector2(0,9)
+				if p.length()<5.0 or p.length()>29.0:
+					continue
+				if is_instance_valid(building) and building.occupied(p):
+					continue
+				var blocked = false
+				for resource in zone.records:
+					if p.distance_to(Vector2(float(resource.x),float(resource.z)))<1.9:
+						blocked = true
+						break
+				for other in herd:
+					if other.has("x") and p.distance_to(Vector2(float(other.x),float(other.z)))<1.6:
+						blocked = true
+						break
+				if blocked:
+					continue
+				record["x"] = p.x
+				record["z"] = p.y
+				break
+		if not record.has("x"):
+			continue
+		var present = false
+		for animal in get_tree().get_nodes_in_group("animals"):
+			if is_same(animal.record,record):
+				present = true
+				break
+		if not present:
+			_spawn_animal(record,true)
+
+func _build_obstacles() -> Array:
+	var all = get_tree().get_nodes_in_group("zombies")
+	all.append_array(get_tree().get_nodes_in_group("animals"))
+	return all
+
+func _near_animal(distance: float, domestic_only: bool = false, wild_only: bool = false) -> Node3D:
+	var best: Node3D = null
+	for animal in get_tree().get_nodes_in_group("animals"):
+		if (domestic_only and not animal.domestic) or (wild_only and animal.domestic):
+			continue
+		var d = player.position.distance_to(animal.position)
+		if d<distance:
+			best = animal
+			distance = d
+	return best
+
+func _animal_reachable(animal: Node3D) -> bool:
+	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.65,animal.global_position+Vector3.UP*0.45,1)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func _hunt() -> void:
+	var animal = _near_animal(2.4,false,true)
+	if animal==null or not _animal_reachable(animal):
+		_notice("Nenhum inimigo ou animal silvestre ao alcance.")
+		return
+	if animal.hit(2 if int(bag["spear"])>0 else 1):
+		_add_item("raw_meat",1 if animal.record.kind=="chicken" else 2)
+		_notice("Caça coletada. Asse a carne antes de comer.")
+		save_game()
+	else:
+		_notice("Animal atingido.")
+
+func animal_action() -> void:
+	var animal = _near_animal(2.8)
+	if animal==null or not _animal_reachable(animal):
+		_notice("Aproxime-se de um animal.")
+		return
+	var record = animal.record
+	if animal.domestic:
+		if Herd.feed(record,bag,elapsed):
+			_notice("Animal alimentado por 180 segundos.")
+			save_game()
+		else:
+			_notice("Já alimentado ou falta "+("cenoura." if record.kind=="rabbit" else "frutos."))
+		return
+	if herd.size()>=Herd.LIMIT:
+		_notice("Criação cheia (12 animais).")
+		return
+	var food = "carrot" if record.kind=="rabbit" else "berries"
+	if int(bag[food])<1:
+		_notice("Precisa de "+Farm.NAMES[food]+" para capturar.")
+		return
+	_add_item(food,-1)
+	herd.append(Herd.make(str(record.kind),bool(record.female),elapsed))
+	animal.remove_from_group("animals")
+	animal.queue_free()
+	_notice("Animal capturado. Será solto ao voltar à base.")
+	save_game()
+
+func collect_eggs() -> void:
+	var animal = _near_animal(3.0,true)
+	if animal==null or not _animal_reachable(animal):
+		_notice("Aproxime-se de uma galinha doméstica.")
+		return
+	# If another domestic animal is closer, still allow collecting the nearest hen.
+	var best = 3.0
+	var hen: Node3D = null
+	for candidate in get_tree().get_nodes_in_group("animals"):
+		if not candidate.domestic or candidate.record.kind!="chicken" or not candidate.record.female:
+			continue
+		var d = player.position.distance_to(candidate.position)
+		if d<best and _animal_reachable(candidate):
+			best = d
+			hen = candidate
+	if hen==null or int(hen.record.eggs)<=0:
+		_notice("Não há ovos prontos por perto.")
+		return
+	var count = int(hen.record.eggs)
+	hen.record.eggs = 0
+	_add_item("egg",count)
+	_notice("+%d ovos" % count)
+	save_game()
 
 func _take_damage(amount: float) -> void:
 	health = maxf(0.0,health-amount)
@@ -349,7 +525,7 @@ func eat() -> void:
 		_notice("Você não está com fome.")
 		return
 	# Prefer a smaller meal when only a little hunger is missing.
-	var choices = ["carrot","berries","cooked_potato"] if hunger>82.0 else ["cooked_potato","berries","carrot"]
+	var choices = ["carrot","berries","cooked_egg","cooked_potato","cooked_meat"] if hunger>82.0 else ["cooked_meat","cooked_potato","cooked_egg","berries","carrot"]
 	for food in choices:
 		if int(bag[food])>0:
 			_add_item(food,-1)
@@ -357,7 +533,7 @@ func eat() -> void:
 			_notice("Você comeu: "+Farm.NAMES[food])
 			save_game()
 			return
-	_notice("Sem alimento pronto. Asse as batatas na fogueira.")
+	_notice("Sem alimento pronto. Use a fogueira.")
 
 func drink() -> void:
 	if int(bag["water"])>0 and thirst<99.9:
@@ -409,20 +585,25 @@ func station(kind: String) -> Dictionary:
 		return {}
 	return building.nearest_station(player,kind)
 
+func next_cooking() -> void:
+	cooking_selection = (cooking_selection+1)%Farm.COOK_RECIPES.size()
+	_notice("Receita: "+Farm.NAMES[Farm.COOK_RECIPES[cooking_selection]])
+
 func cook_food() -> void:
 	var fire = station("campfire")
 	if fire.is_empty():
 		_notice("Aproxime-se de uma fogueira.")
 		return
-	match Farm.cook(fire,bag,elapsed):
+	var ingredient = Farm.COOK_RECIPES[cooking_selection]
+	match Farm.cook(fire,bag,elapsed,ingredient):
 		"started":
-			_notice("Batata assando: 12 segundos.")
+			_notice("Preparando alimento: 12 segundos.")
 		"waiting":
 			_notice("Ainda assando.")
 		"collected":
-			_notice("+1 batata assada")
+			_notice("+1 "+Farm.NAMES[str(fire.get("output","cooked_potato"))])
 		"missing":
-			_notice("Precisa de 1 batata e 1 madeira.")
+			_notice("Precisa de 1 "+Farm.NAMES[ingredient]+" e 1 madeira.")
 	save_game()
 
 func next_storage() -> void:
@@ -479,7 +660,7 @@ func rotate_build() -> void:
 func place_build() -> void:
 	if not is_instance_valid(building) or not building.mode:
 		return
-	if building.place(player,zone.records,get_tree().get_nodes_in_group("zombies"),bag):
+	if building.place(player,zone.records,_build_obstacles(),bag):
 		_notice("Construção concluída.")
 		save_game()
 	else:
@@ -499,7 +680,7 @@ func save_game() -> void:
 		base_records = zone.records.duplicate(true)
 	if in_base and is_instance_valid(building):
 		structures = building.records.duplicate(true)
-	var payload = {"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
+	var payload = {"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -520,6 +701,9 @@ func _load_game() -> void:
 		return
 	base_seed = int(data.get("base_seed",base_seed))
 	base_records = data.get("base_records",null)
+	var saved_herd = data.get("herd",[])
+	if saved_herd is Array:
+		herd = saved_herd
 	var saved_structures = data.get("structures",[])
 	if saved_structures is Array:
 		structures = saved_structures
@@ -589,11 +773,12 @@ func _make_hud() -> void:
 	var info = VBoxContainer.new()
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.3"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.4"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
 	hud_food = _label(info)
+	hud_animals = _label(info)
 	hud_station = _label(info)
 	hud_hint = _label(info)
 	hud_message = _label(info,18)
@@ -647,12 +832,21 @@ func _make_hud() -> void:
 	_button(farm_buttons,"L • Item do baú",next_storage)
 	_button(farm_buttons,"J • Guardar",func(): transfer_storage(true))
 	_button(farm_buttons,"U • Retirar",func(): transfer_storage(false))
+	_button(farm_buttons,"M • Capturar / alimentar",animal_action)
+	_button(farm_buttons,"O • Ovos",collect_eggs)
+	_button(farm_buttons,"I • Receita",next_cooking)
 
 func _update_hud() -> void:
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
 	hud_tools.text = "Ferramentas: Machado %d | Picareta %d | Lança %d" % [bag["axe"],bag["pickaxe"],bag["spear"]]
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
+	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
+	var nearby = _near_animal(3.0)
+	if nearby!=null:
+		hud_animals.text += " | "+Herd.LABELS[nearby.record.kind]+(" ♀" if nearby.record.female else " ♂")+(" (criação)" if nearby.domestic else " (silvestre)")
+		if nearby.domestic:
+			hud_animals.text += " | "+("Alimentado" if elapsed<float(nearby.record.fed_until) else "Sem alimento")
 	hud_station.text = ""
 	var chest = station("chest")
 	if not chest.is_empty():
@@ -661,7 +855,7 @@ func _update_hud() -> void:
 		hud_station.text = "Baú %d/%d | %s: %d | L troca, J guarda, U retira" % [Farm.storage_total(items),Farm.CHEST_CAPACITY,Farm.NAMES[selected],int(items.get(selected,0))]
 	var fire = station("campfire")
 	if not fire.is_empty():
-		var state = "1 batata + 1 madeira"
+		var state = Farm.NAMES[Farm.COOK_RECIPES[cooking_selection]]+" + madeira (I troca)"
 		if fire.get("cooking",false):
 			state = "Pronta para retirar" if elapsed>=float(fire.ready_at) else "Assando: %ds" % ceili(float(fire.ready_at)-elapsed)
 		hud_station.text += (" | " if hud_station.text!="" else "")+"Fogueira: "+state

@@ -110,6 +110,45 @@ func _run() -> void:
 			found_chest = int(structure.get("items",{}).get("wood",0))==7
 	if not found_chest:
 		failures.append("Chest persistence")
+	# Animal feed, eggs, reproduction, and new cooking recipes.
+	var Herd = load("res://scripts/husbandry.gd")
+	var hen = Herd.make("chicken",true,0.0)
+	var rooster = Herd.make("chicken",false,0.0)
+	hen.x = 8.0
+	hen.z = 8.0
+	rooster.x = 10.0
+	rooster.z = 8.0
+	var flock = [hen,rooster]
+	var feed_bag = {"berries":2}
+	if not Herd.feed(hen,feed_bag,0.0) or Herd.feed(hen,feed_bag,1.0) or not Herd.feed(rooster,feed_bag,0.0):
+		failures.append("Animal feeding")
+	var random = RandomNumberGenerator.new()
+	random.seed = 42
+	Herd.tick(flock,45.0,random)
+	if hen.eggs!=1 or feed_bag.berries!=0:
+		failures.append("Egg production")
+	if Herd.tick(flock,120.0,random)!=1 or flock.size()!=3 or float(flock[2].adult_at)!=210.0:
+		failures.append("Animal reproduction")
+	if Herd.tick(flock,121.0,random)!=0:
+		failures.append("Breeding cooldown")
+	Herd.tick(flock,400.0,random)
+	if hen.eggs!=4 or flock.size()!=3:
+		failures.append("Animal feed duration")
+	var cooking_bag = {"raw_meat":1,"wood":1}
+	var meat_fire = {"kind":"campfire"}
+	if Farm.cook(meat_fire,cooking_bag,0.0,"raw_meat")!="started" or Farm.cook(meat_fire,cooking_bag,12.0,"egg")!="collected" or cooking_bag.get("cooked_meat",0)!=1:
+		failures.append("Meat recipe persistence")
+	game.herd.append(Herd.make("rabbit",true,game.elapsed))
+	game._enter_zone(false)
+	game._enter_zone(true)
+	if game.herd.size()!=1 or not game.herd[0].has("x"):
+		failures.append("Domestic animal arrival")
+	var domestic_count = 0
+	for animal in get_nodes_in_group("animals"):
+		if animal.domestic:
+			domestic_count += 1
+	if domestic_count!=1:
+		failures.append("Domestic animal spawn")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

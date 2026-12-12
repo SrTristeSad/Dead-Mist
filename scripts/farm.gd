@@ -3,12 +3,14 @@ extends RefCounted
 const CROPS = ["carrot","potato"]
 const GROWTH = {"carrot":70.0,"potato":90.0,"tree":100.0}
 const SEED = {"carrot":"carrot_seed","potato":"potato","tree":"seeds"}
-const FOOD = {"cooked_potato":32.0,"carrot":15.0,"berries":18.0}
-const NAMES = {"wood":"Madeira","stone":"Pedra","iron":"Ferro","seeds":"Semente de árvore","berries":"Frutos","water":"Água","carrot":"Cenoura","carrot_seed":"Semente de cenoura","potato":"Batata crua","cooked_potato":"Batata assada"}
-const STORAGE = ["wood","stone","iron","seeds","berries","water","carrot_seed","carrot","potato","cooked_potato"]
+const FOOD = {"cooked_potato":32.0,"carrot":15.0,"berries":18.0,"cooked_meat":45.0,"cooked_egg":22.0}
+const NAMES = {"wood":"Madeira","stone":"Pedra","iron":"Ferro","seeds":"Semente de árvore","berries":"Frutos","water":"Água","carrot":"Cenoura","carrot_seed":"Semente de cenoura","potato":"Batata crua","cooked_potato":"Batata assada","raw_meat":"Carne crua","cooked_meat":"Carne assada","egg":"Ovo cru","cooked_egg":"Ovo cozido"}
+const STORAGE = ["wood","stone","iron","seeds","berries","water","carrot_seed","carrot","potato","cooked_potato","raw_meat","cooked_meat","egg","cooked_egg"]
 const WATER_BONUS = 0.18
 const CHEST_CAPACITY = 60
 const COOK_SECONDS = 12.0
+const COOK_RECIPES = ["potato","raw_meat","egg"]
+const COOK_OUTPUT = {"potato":"cooked_potato","raw_meat":"cooked_meat","egg":"cooked_egg"}
 
 static func growth(record: Dictionary, now: float) -> float:
 	if not record.has("planted"):
@@ -41,18 +43,24 @@ static func transfer(items: Dictionary, bag: Dictionary, item: String, depositin
 	target[item] = int(target.get(item,0))+amount
 	return amount
 
-static func cook(record: Dictionary,bag: Dictionary,now: float) -> String:
+static func cook(record: Dictionary,bag: Dictionary,now: float, ingredient: String = "potato") -> String:
 	if record.kind!="campfire":
 		return "invalid"
 	if record.get("cooking",false):
 		if now<float(record.get("ready_at",now)):
 			return "waiting"
 		record["cooking"] = false
-		bag["cooked_potato"] = int(bag.get("cooked_potato",0))+1
+		var result = str(record.get("output","cooked_potato"))
+		if not result in COOK_OUTPUT.values():
+			result = "cooked_potato"
+		bag[result] = int(bag.get(result,0))+1
 		return "collected"
-	if int(bag.get("potato",0))<1 or int(bag.get("wood",0))<1:
+	if not COOK_OUTPUT.has(ingredient):
+		return "invalid"
+	if int(bag.get(ingredient,0))<1 or int(bag.get("wood",0))<1:
 		return "missing"
-	bag["potato"] -= 1
+	bag[ingredient] -= 1
+	record["output"] = COOK_OUTPUT[ingredient]
 	bag["wood"] -= 1
 	record["cooking"] = true
 	record["ready_at"] = now+COOK_SECONDS
