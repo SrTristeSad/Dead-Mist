@@ -2,6 +2,13 @@ extends CharacterBody3D
 
 signal attacked(amount: float)
 const Art = preload("res://scripts/art.gd")
+const Steering = preload("res://scripts/steering.gd")
+var memory = 0.0
+var last_seen = Vector3.ZERO
+var turn_bias = 1
+var following_wall = false
+var steer_time = 0.0
+var steer_direction = Vector3.ZERO
 var target: Node3D
 var hp = 3
 var cooldown = 0.0
@@ -29,6 +36,7 @@ func _ready() -> void:
 	limbs = Art.human(visual,true)
 	home = position
 	wander_angle = randf()*TAU
+	turn_bias = -1 if randf()<0.5 else 1
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target):
@@ -39,23 +47,49 @@ func _physics_process(delta: float) -> void:
 	var distance = difference.length()
 	var direction = Vector3.ZERO
 	var move_speed = chase_speed
-	if distance < 12.0:
-		if distance > 1.35:
-			direction = difference.normalized()
-		elif cooldown <= 0.0:
-			var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,target.global_position+Vector3.UP,1)
-			if get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+	var space = get_world_3d().direct_space_state
+	var visible = false
+	if distance<12.0:
+		var query = PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,target.global_position+Vector3.UP,1)
+		visible = space.intersect_ray(query).is_empty()
+	memory = maxf(0.0,memory-delta)
+	if visible:
+		memory = 5.0
+		last_seen = target.position
+	if visible or memory>0.0:
+		var goal = last_seen-position
+		goal.y = 0.0
+		if visible and distance<=1.35:
+			if cooldown<=0.0:
 				cooldown = 1.25
 				attacked.emit(8.0)
+		elif goal.length()>0.55:
+			direction = goal.normalized()
+		else:
+			memory = 0.0
 	else:
 		wander_timer -= delta
-		if wander_timer <= 0.0:
+		if wander_timer<=0.0:
 			wander_timer = randf_range(2.0,5.0)
 			wander_angle += randf_range(-1.6,1.6)
 		direction = Vector3(cos(wander_angle),0,sin(wander_angle))
-		if position.distance_to(home) > 7.0 or Vector2(position.x,position.z).length()>32.0:
+		if position.distance_to(home)>7.0 or Vector2(position.x,position.z).length()>32.0:
 			direction = (home-position).normalized()
 		move_speed = 0.75
+	if Vector2(position.x,position.z).length()>33.0:
+		direction = -Vector3(position.x,0,position.z).normalized()
+	steer_time -= delta
+	if direction.length_squared()>0.01:
+		if steer_time<=0.0 or steer_direction.dot(direction)<-0.3:
+			var result = Steering.choose(space,global_position,direction,turn_bias,following_wall)
+			steer_direction = result.direction
+			turn_bias = result.bias
+			following_wall = result.following
+			steer_time = 0.25
+		direction = steer_direction
+	else:
+		steer_direction = Vector3.ZERO
+		steer_time = 0.0
 	velocity.x = direction.x*move_speed
 	velocity.z = direction.z*move_speed
 	velocity.y = -1.0 if is_on_floor() else velocity.y-24.0*delta

@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.4
+## Protótipo 0.5
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -53,3 +53,8 @@ Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.go
 - M captura animal silvestre por 1 fruto (galinha) ou 1 cenoura (coelho). Ele será solto na base, em uma área livre. M perto de um domesticado alimenta por 180 segundos com o mesmo alimento. Criação limitada a 12, sem morte por fome; sem alimentação não produzem nem reproduzem.
 - Galinhas fêmeas adultas alimentadas produzem 1 ovo a cada 45 segundos, até 4 acumulados; O coleta. Casais da mesma espécie alimentados, adultos e próximos podem ter filhotes a cada 120 segundos. Filhotes crescem em 90 segundos. Produção e reprodução avançam durante expedições, não com o jogo fechado. Animais capturados e filhotes sem espaço aguardam uma vaga na base.
 - I alterna receitas (batata, carne, ovo); K inicia ou retira o preparo de 12 segundos. Q come alimentos prontos. Baús aceitam os novos itens. Carne assada recupera 45 de fome e ovo cozido 22. Modelos provisórios e movimento simples; cercados dedicados, ataques de zumbis aos animais, alimentação automática e abate de domesticados ainda não implementados. Valores são provisórios.
+
+## Cercas, ruínas e comportamento (0.5)
+- B/N/V/C: cerca (2 madeira) e portão (3 madeira + 1 ferro), sem piso obrigatório. T alterna portas e portões; estruturas bloqueiam movimento de jogadores, animais e zumbis. A posição da porteira aberta é conservada. Ainda não há atribuição de animais a um cercado; eles mantêm a área de pastagem anterior.
+- Regiões externas podem ter até quatro casas/galpões abandonados, com dois interiores, paredes, janelas, portas abertas e uma caixa de saque por estrutura. O centro continua livre. Recursos comuns e spawns não se sobrepõem às ruínas. E recolhe saques e recursos se houver acesso livre. Não há teto fechado para preservar a visão isométrica.
+- Zumbis detectam o jogador por linha de visão, lembram a última posição por cinco segundos e tentam desviar de obstáculos com sondas e direção de contorno persistente. Não é navegação global por navmesh, e labirintos podem travá-los. Ataques a construções e animais ainda não implementados. Arte provisória.

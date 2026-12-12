@@ -3,10 +3,11 @@ extends Node3D
 const Art = preload("res://scripts/art.gd")
 const CELL = 3.0
 const Farm = preload("res://scripts/farm.gd")
-const TYPES = ["floor","wall","door","campfire","chest"]
+const TYPES = ["floor","wall","door","campfire","chest","fence","gate"]
+const EDGES = ["wall","door","fence","gate"]
 const STATIONS = ["campfire","chest"]
-const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú"}
-const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1}}
+const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão"}
+const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1}}
 var records: Array = []
 var nodes: Dictionary = {}
 var preview: Node3D
@@ -36,7 +37,7 @@ func target(player: Node3D) -> Dictionary:
 
 func position_of(r: Dictionary) -> Vector3:
 	var p = Vector3(float(r.x)*CELL,0,float(r.z)*CELL)
-	if r.kind in ["wall","door"]:
+	if r.kind in EDGES:
 		p += Vector3.FORWARD.rotated(Vector3.UP,float(r.facing)*PI/2.0)*CELL/2.0
 	return p
 
@@ -71,8 +72,8 @@ func valid(r: Dictionary, player: Node3D, resources: Array, enemies: Array, bag:
 		own.kind = "floor"
 		if not nodes.has(key_of(own)) and not nodes.has(key_of(adjacent)):
 			return false
-		if Vector2(player.position.x,player.position.z).distance_to(v)<1.8:
-			return false
+	if r.kind in EDGES and Vector2(player.position.x,player.position.z).distance_to(v)<1.8:
+		return false
 	if r.kind in STATIONS and Vector2(player.position.x,player.position.z).distance_to(v)<1.65:
 		return false
 	for record in resources:
@@ -102,8 +103,10 @@ func update_preview(player: Node3D,resources: Array,enemies: Array,bag: Dictiona
 	var size = Vector3(2.95,0.13,2.95) if candidate.kind=="floor" else Vector3(2.95,2.4,0.18)
 	if candidate.kind in STATIONS:
 		size = Vector3(1.35,0.85,1.15)
+	if candidate.kind in ["fence","gate"]:
+		size = Vector3(2.95,1.2,0.18)
 	var color = Color("#6bbd8a") if allowed else Color("#d25f53")
-	var m = Art.box(preview,size,color,Vector3(0,0.08 if candidate.kind=="floor" else (0.43 if candidate.kind in STATIONS else 1.2),0))
+	var m = Art.box(preview,size,color,Vector3(0,size.y*0.5,0))
 	var mat = m.material_override as StandardMaterial3D
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color.a = 0.45
@@ -139,6 +142,21 @@ func _spawn(r: Dictionary) -> void:
 	add_child(node)
 	nodes[key_of(r)] = node
 	var wood = Color("#786044")
+	if r.kind in ["fence","gate"]:
+		for side in [-1,1]:
+			Art.box(node,Vector3(0.18,1.35,0.22),wood.darkened(0.12),Vector3(side*1.40,0.675,0))
+			_solid(node,Vector3(0.20,1.35,0.25),Vector3(side*1.40,0.675,0))
+		var panel = Node3D.new()
+		node.add_child(panel)
+		panel.position.x = -1.30
+		if r.kind=="gate" and bool(r.get("open",false)):
+			panel.rotation.y = PI/2.0
+		for i in range(6):
+			Art.box(panel,Vector3(0.16,1.12,0.15),wood.lightened(0.05),Vector3(0.14+i*0.46,0.57,0))
+		for y in [0.35,0.90]:
+			Art.box(panel,Vector3(2.60,0.13,0.20),wood,Vector3(1.30,y,0))
+		_solid(panel,Vector3(2.60,1.20,0.22),Vector3(1.30,0.60,0))
+		return
 	if r.kind=="campfire":
 		for i in range(9):
 			var a = i*TAU/9.0
@@ -198,7 +216,7 @@ func toggle_door(player: Node3D,enemies: Array) -> bool:
 	var nearest: Dictionary = {}
 	var best = 3.2
 	for r in records:
-		if r.kind!="door":
+		if not r.kind in ["door","gate"]:
 			continue
 		var d = position_of(r).distance_to(player.position)
 		if d<best:
@@ -207,10 +225,11 @@ func toggle_door(player: Node3D,enemies: Array) -> bool:
 	if nearest.is_empty():
 		return false
 	var p = position_of(nearest)
-	if p.distance_to(player.position)<1.5:
+	var clearance = 2.0 if nearest.kind=="gate" else 1.5
+	if p.distance_to(player.position)<clearance:
 		return false
 	for enemy in enemies:
-		if p.distance_to(enemy.position)<1.5:
+		if p.distance_to(enemy.position)<clearance:
 			return false
 	var key = key_of(nearest)
 	var old = nodes[key]

@@ -118,11 +118,15 @@ func _enter_zone(base: bool) -> void:
 	zone.generate(seed_value,base,base_records if base else null)
 	player.position = Vector3(0,0.1,0)
 	player.reset_motion()
-	zone.populate(player,elapsed,_take_damage)
 	if base:
 		building = Building.new()
 		zone.add_child(building)
 		building.restore(structures)
+		for record in building.records:
+			var pos = building.position_of(record)
+			zone.spawn_exclusions.append(Vector2(pos.x,pos.z))
+	zone.populate(player,elapsed,_take_damage)
+	if base:
 		_place_herd()
 	else:
 		_spawn_wildlife()
@@ -258,6 +262,10 @@ func gather() -> void:
 		_notice("Nenhum recurso ao alcance.")
 		return
 	var kind = str(obj.record["kind"])
+	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.7,obj.global_position+Vector3.UP*0.7,1,[obj.get_rid()])
+	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+		_notice("Um obstáculo bloqueia o recurso.")
+		return
 	if (kind=="tree" or kind in Farm.CROPS) and obj.stage<3:
 		_notice("Ainda está crescendo.")
 		return
@@ -275,6 +283,15 @@ func gather() -> void:
 		_add_item("wood",4)
 		_add_item("seeds",1)
 		_notice("+4 madeira, +1 semente")
+	elif kind=="loot":
+		var items = obj.record.get("items",{})
+		var details: Array[String] = []
+		for item in items:
+			var amount = int(items[item])
+			if amount>0 and bag.has(item):
+				_add_item(item,amount)
+				details.append("%d %s" % [amount,Farm.NAMES.get(item,item)])
+		_notice("Saque: "+", ".join(details))
 	elif kind=="carrot":
 		_add_item("carrot",3)
 		_add_item("carrot_seed",2)
@@ -667,11 +684,11 @@ func place_build() -> void:
 		_notice("Local inválido ou materiais insuficientes.")
 
 func open_door() -> void:
-	if is_instance_valid(building) and building.toggle_door(player,get_tree().get_nodes_in_group("zombies")):
+	if is_instance_valid(building) and building.toggle_door(player,_build_obstacles()):
 		save_game()
 		_notice("Porta acionada.")
 	else:
-		_notice("Aproxime-se de uma porta e mantenha a passagem livre.")
+		_notice("Aproxime-se de uma porta ou portão e mantenha a passagem livre.")
 
 func save_game() -> void:
 	if testing:
@@ -718,7 +735,7 @@ func _load_game() -> void:
 	expedition = int(data.get("expedition",0))
 
 func _resource_name(kind: String) -> String:
-	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata"}.get(kind,kind)
+	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata","loot":"caixa de suprimentos"}.get(kind,kind)
 
 func _notice(text: String) -> void:
 	if is_instance_valid(hud_message):
@@ -773,7 +790,7 @@ func _make_hud() -> void:
 	var info = VBoxContainer.new()
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.4"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.5"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)

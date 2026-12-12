@@ -54,6 +54,12 @@ func refresh(now: float) -> void:
 		for n in range(5):
 			var a = n*TAU/5
 			Art.rock(visuals,Vector3(0.16,0.16,0.16),Color("#a4473d"),Vector3(cos(a)*0.43,0.72,sin(a)*0.43))
+	elif kind == "loot":
+		Art.box(visuals,Vector3(0.85,0.50,0.65),Color("#645747"),Vector3(0,0.25,0))
+		Art.box(visuals,Vector3(0.90,0.09,0.70),Color("#938064"),Vector3(0,0.54,0))
+		for x in [-0.28,0.28]:
+			Art.box(visuals,Vector3(0.09,0.52,0.67),Color("#494d48"),Vector3(x,0.26,0))
+		Art.box(visuals,Vector3(0.12,0.10,0.05),Color("#baa36d"),Vector3(0,0.43,0.34))
 	elif kind == "water":
 		Art.cylinder(visuals,0.18,0.18,0.55,Color("#588f9c"),Vector3(0,0.28,0))
 		Art.cylinder(visuals,0.10,0.10,0.08,Color("#d5d8c9"),Vector3(0,0.59,0))

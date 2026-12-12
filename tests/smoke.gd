@@ -149,6 +149,33 @@ func _run() -> void:
 			domestic_count += 1
 	if domestic_count!=1:
 		failures.append("Domestic animal spawn")
+	# Fences do not need floors and gates persist with their open state.
+	game.zone.records.clear()
+	game.bag["wood"] = 30
+	game.bag["iron"] = 10
+	game.player.position = Vector3(15,0.1,5.9)
+	game.player.visual.rotation.y = PI
+	game.building.selection = 5
+	game.building.facing = 2
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Fence without floor")
+	game.player.position = Vector3(18,0.1,5.9)
+	game.building.selection = 6
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Gate without floor")
+	else:
+		var gate = game.building.records.back()
+		game.player.position = game.building.position_of(gate)+Vector3(0,0.1,-2.5)
+		if not game.building.toggle_door(game.player,[]) or not gate.open:
+			failures.append("Gate opens")
+		game._enter_zone(false)
+		game._enter_zone(true)
+		var found_open = false
+		for record in game.building.records:
+			if record.kind=="gate" and record.open:
+				found_open = true
+		if not found_open:
+			failures.append("Gate persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()
@@ -157,13 +184,36 @@ func _run() -> void:
 	root.add_child(b)
 	a.generate(12345,false)
 	b.generate(12345,false)
-	if a.records!=b.records or a.zombie_count!=b.zombie_count:
+	if a.records!=b.records or a.zombie_count!=b.zombie_count or a.ruins!=b.ruins:
 		failures.append("Deterministic zone")
 	for record in a.records:
 		var radius = Vector2(float(record["x"]),float(record["z"])).length()
 		if radius<6.4 or radius>32.1:
 			failures.append("Resource spawn safety")
 			break
+	# At least one generated region must have an explorable building and loot.
+	var found_ruin = false
+	for seed_value in range(1,16):
+		var generated = ZoneScript.new()
+		root.add_child(generated)
+		generated.generate(seed_value,false)
+		if generated.ruins.size()>0:
+			found_ruin = true
+			var loot_count = 0
+			for record in generated.records:
+				if record.kind=="loot":
+					loot_count += 1
+				else:
+					for ruin in generated.ruins:
+						if Vector2(float(record.x),float(record.z)).distance_to(Vector2(float(ruin.x),float(ruin.z)))<6.19:
+							failures.append("Resource overlaps house")
+			if loot_count!=generated.ruins.size():
+				failures.append("House loot")
+			generated.queue_free()
+			break
+		generated.queue_free()
+	if not found_ruin:
+		failures.append("Procedural ruins")
 	game.queue_free()
 	a.queue_free()
 	b.queue_free()
