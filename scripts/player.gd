@@ -2,6 +2,9 @@ extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
 const Models = preload("res://scripts/models.gd")
+const Synty = preload("res://scripts/synty.gd")
+var synty_skeleton: Skeleton3D
+var synty_grip: Node3D
 var external_model: Node3D
 var external_animation: AnimationPlayer
 var visual: Node3D
@@ -29,7 +32,13 @@ func _ready() -> void:
 	hand_item = Node3D.new()
 	limbs["arm_1"].add_child(hand_item)
 	hand_item.position = Vector3(0,-0.54,0)
-	external_model = Models.spawn(visual,"characters/Characters_Matt.gltf",1.95,PI)
+	external_model = Synty.human(visual,false)
+	if external_model!=null:
+		synty_skeleton = Models.skeleton(external_model)
+		synty_grip = Node3D.new()
+		visual.add_child(synty_grip)
+	else:
+		external_model = Models.spawn(visual,"characters/Characters_Matt.gltf",1.95,PI)
 	if external_model!=null:
 		external_animation = Models.animation_player(external_model)
 		# Keep the original rig available for equipped items until a proper bone socket is mapped.
@@ -64,7 +73,11 @@ func _physics_process(delta: float) -> void:
 			angle = 0.65+0.95*swing
 		limbs["arm_1"].rotation.x = angle
 		action_left = maxf(0.0,action_left-delta)
-	if is_instance_valid(external_model) and external_model.visible:
+	if is_instance_valid(synty_skeleton):
+		var action = sin(clampf(1.0-action_left/action_duration,0.0,1.0)*PI) if action_left>0.0 else 0.0
+		Synty.pose(synty_skeleton,phase,axis.length_squared()>0.01,false,action,equipped!="hands")
+		Synty.grip(synty_skeleton,visual,synty_grip)
+	elif is_instance_valid(external_model) and external_model.visible:
 		if action_left>0.0:
 			Models.animate(external_animation,["attack","punch","idle"])
 		elif axis.length_squared()>0.01:
@@ -96,14 +109,19 @@ func set_equipment(item: String) -> void:
 		hand_item.remove_child(child)
 		child.queue_free()
 	Art.equipment(hand_item,item)
+	if is_instance_valid(synty_grip):
+		for child in synty_grip.get_children():
+			synty_grip.remove_child(child)
+			child.queue_free()
+		Art.equipment(synty_grip,item)
 	_update_model_visibility()
 
 func _update_model_visibility() -> void:
 	if not is_instance_valid(external_model):
 		return
 	# Imported survivor is used unarmed; equipped actions retain the working grip rig.
-	var imported = equipped=="hands"
+	var imported = equipped=="hands" or is_instance_valid(synty_skeleton)
 	external_model.visible = imported
 	for child in visual.get_children():
-		if child!=external_model and child is Node3D:
+		if child!=external_model and child!=synty_grip and child is Node3D:
 			child.visible = not imported

@@ -4,7 +4,7 @@ const ROOT = "res://assets/models/"
 static var cache: Dictionary = {}
 
 static func load_scene(file: String) -> PackedScene:
-	var path = ROOT+file
+	var path = file if file.begins_with("res://") else ROOT+file
 	if cache.has(path):
 		return cache[path]
 	var scene: PackedScene = null
@@ -12,7 +12,7 @@ static func load_scene(file: String) -> PackedScene:
 		var resource = ResourceLoader.load(path)
 		if resource is PackedScene:
 			scene = resource
-	elif FileAccess.file_exists(path):
+	elif (path.ends_with(".gltf") or path.ends_with(".glb")) and FileAccess.file_exists(path):
 		var document = GLTFDocument.new()
 		var state = GLTFState.new()
 		if document.append_from_file(path,state)==OK:
@@ -26,7 +26,7 @@ static func load_scene(file: String) -> PackedScene:
 	return scene
 
 static func _mesh_bounds(root: Node3D,node: Node,bounds: Array) -> void:
-	if node is MeshInstance3D and node.mesh!=null:
+	if node is MeshInstance3D and node.mesh!=null and node.visible:
 		var local = root.global_transform.affine_inverse()*node.global_transform
 		bounds.append(local*node.get_aabb())
 	for child in node.get_children():
@@ -43,6 +43,7 @@ static func spawn(parent: Node3D,file: String,height: float,yaw: float = 0.0) ->
 	var holder = Node3D.new()
 	parent.add_child(holder)
 	holder.add_child(model)
+	_disable_collision(model)
 	var bounds: Array = []
 	_mesh_bounds(holder,model,bounds)
 	if bounds.is_empty():
@@ -81,3 +82,19 @@ static func animate(anim: AnimationPlayer,choices: Array) -> void:
 				if anim.current_animation!=name or not anim.is_playing():
 					anim.play(name,0.12)
 				return
+
+static func _disable_collision(node: Node) -> void:
+	if node is CollisionObject3D:
+		node.collision_layer = 0
+		node.collision_mask = 0
+	for child in node.get_children():
+		_disable_collision(child)
+
+static func skeleton(root: Node) -> Skeleton3D:
+	if root is Skeleton3D:
+		return root
+	for child in root.get_children():
+		var result = skeleton(child)
+		if result!=null:
+			return result
+	return null

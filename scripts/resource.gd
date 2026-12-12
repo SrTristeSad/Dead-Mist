@@ -3,6 +3,7 @@ extends StaticBody3D
 const Art = preload("res://scripts/art.gd")
 const Farm = preload("res://scripts/farm.gd")
 const Models = preload("res://scripts/models.gd")
+const Synty = preload("res://scripts/synty.gd")
 var record: Dictionary
 var stage = -1
 var visuals: Node3D
@@ -38,6 +39,14 @@ func refresh(now: float) -> void:
 		visuals.remove_child(child)
 		child.queue_free()
 	hitbox.set_deferred("disabled",true)
+	var variant = absi(roundi(float(record.x)*97.0+float(record.z)*43.0))
+	var synty_model = Synty.resource(visuals,kind,stage,variant)
+	if synty_model!=null:
+		if kind=="tree" and stage>=2:
+			_set_collider(0.32*[0.10,0.34,0.70,1.0][stage],2.2*[0.10,0.34,0.70,1.0][stage])
+		elif kind in ["stone","iron"]:
+			_set_collider(0.68,1.0)
+		return
 	if _external_visual(kind):
 		return
 	if kind == "tree":

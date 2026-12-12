@@ -950,7 +950,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.7"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.8"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)

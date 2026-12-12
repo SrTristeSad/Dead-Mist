@@ -3,6 +3,8 @@ extends CharacterBody3D
 signal attacked(amount: float)
 const Art = preload("res://scripts/art.gd")
 const Models = preload("res://scripts/models.gd")
+const Synty = preload("res://scripts/synty.gd")
+var synty_skeleton: Skeleton3D
 var external_model: Node3D
 var external_animation: AnimationPlayer
 var attack_visual = 0.0
@@ -37,7 +39,11 @@ func _ready() -> void:
 	add_child(col)
 	visual = Node3D.new()
 	add_child(visual)
-	external_model = Models.spawn(visual,"characters/Zombie_Basic.gltf",1.9,PI)
+	external_model = Synty.human(visual,true)
+	if external_model!=null:
+		synty_skeleton = Models.skeleton(external_model)
+	else:
+		external_model = Models.spawn(visual,"characters/Zombie_Basic.gltf",1.9,PI)
 	if external_model==null:
 		limbs = Art.human(visual,true)
 	else:
@@ -107,7 +113,9 @@ func _physics_process(delta: float) -> void:
 	if direction.length_squared()>0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(-direction.x,-direction.z),minf(delta*9.0,1.0))
 		phase += delta*7.0
-	if external_model==null:
+	if is_instance_valid(synty_skeleton):
+		Synty.pose(synty_skeleton,phase,direction.length_squared()>0.01,true)
+	elif external_model==null:
 		Art.animate(limbs,phase,direction.length_squared()>0.01,true)
 	else:
 		attack_visual = maxf(0.0,attack_visual-delta)

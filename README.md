@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.7
+## Protótipo 0.8
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -67,3 +67,6 @@ Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.go
 ## Mouse e modelos externos (0.7)
 - Clique esquerdo em zumbi/animal silvestre para atacar o alvo escolhido. Clique em árvore, pedra, ferro, frutos, planta ou caixa para coletar. Respeita alcance, tempo entre ações e obstáculos. Clique no terreno gira e executa golpe sem alvo com arma branca. E/F continuam funcionando. A mochila bloqueia cliques no mundo.
 - Execute BAIXAR_MODELOS.bat uma vez para instalar modelos CC0 Kenney e Quaternius. Veja assets/README.md. O jogo carrega modelos disponíveis e mantém fallback. Não estão inclusos no ZIP do repositório. A integração de animações e orientação requer teste visual. O sobrevivente com equipamento ainda usa rig provisório.
+
+## POLYGON Starter (0.8)
+Execute INSTALAR_POLYGON.bat e selecione a pasta onde estão os ZIPs originais. Use Godot 4.6.2 ou superior para o Starter. Os assets Synty são locais e ignorados pelo Git: não os publique no repositório. O código prioriza personagens, árvores, rochas e caixas do Starter; o personagem usa poses procedurais simples no esqueleto e o zumbi é uma variante de material provisória. Sem os assets, mantém os modelos anteriores. O instalador também extrai os quatro pacotes FBX opcionais, mas não os integra à jogabilidade ainda. Casas e veículos do Starter foram identificados para uso posterior; os interiores existentes não foram substituídos. Validação visual e ajuste da pose/encaixe de ferramentas pendentes.
