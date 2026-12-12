@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.2
+## Protótipo 0.3
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -20,7 +20,7 @@ WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: b
 - Sem multiplayer, servidor, assets comerciais ou plugins.
 
 ## Limitações
-Os modelos são geometria provisória, não são assets Synty. O cenário ainda não tem casas pré-fabricadas, interiores decorados, armas visualmente equipáveis, agricultura de alimentos ou navegação avançada de zumbis. A câmera e a interface precisam de teste visual e ajuste em aparelhos reais. Ainda não há exportação Android configurada. A base conserva recursos, mas os zumbis são recriados a cada carregamento da região. Ao morrer, o jogador volta à base sem perder os itens (provisório).
+Os modelos são geometria provisória, não são assets Synty. O cenário ainda não tem casas pré-fabricadas, interiores decorados, armas visualmente equipáveis, navegação avançada de zumbis. A câmera e a interface precisam de teste visual e ajuste em aparelhos reais. Ainda não há exportação Android configurada. A base conserva recursos, mas os zumbis são recriados a cada carregamento da região. Ao morrer, o jogador volta à base sem perder os itens (provisório).
 
 ## Organização
 scenes/ — entrada do jogo.
@@ -41,3 +41,9 @@ Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.go
 - Se você baixou o ZIP, o script usa o PowerShell do Windows para baixar a branch main, validar o projeto e copiar arquivos novos ou alterados. Não exige Git. Faz backup dos arquivos substituídos em uma pasta irmã e tenta restaurá-los se a cópia falhar. Arquivos locais extras não são removidos. O BAT em execução não é substituído; baixe uma nova cópia manualmente se o próprio atualizador mudar.
 - Se você clonou com Git, o script exige a branch main e uma árvore de trabalho limpa, e aplica somente atualizações fast-forward, sem descartar alterações locais.
 - Os salvamentos em `user://` (fora da pasta do projeto) não são modificados pelo atualizador. Não execute com o editor aberto. É necessária internet.
+
+## Agricultura, cozinha e armazenamento (0.3)
+- X alterna cenoura e batata; H planta o cultivo escolhido. E colhe plantas adultas. R rega árvores e cultivos (crescimento 18% mais rápido, uma única rega). Cenoura leva 70 s, batata 90 s e árvore 100 s de jogo. Plantas continuam crescendo durante expedições. O tempo não avança com o jogo fechado.
+- Cenouras dão 3 alimentos e 2 sementes; batatas dão 3 tubérculos, que também podem ser replantados. Há plantas silvestres e 2 sementes de cenoura e 2 batatas iniciais.
+- B/N/C permitem construir fogueira (3 madeira + 5 pedra) e baú (6 madeira + 1 ferro). K inicia o cozimento perto da fogueira (1 batata + 1 madeira), depois retira o alimento após 12 s. Q consome automaticamente um alimento disponível; batata crua não é consumida.
+- Cada baú guarda até 60 unidades. L seleciona um item, J guarda até 5 unidades e U retira até 5. Conteúdos e preparo em andamento persistem na base. Não há deterioração, durabilidade ou limite de mochila nesta versão. Modelos de plantas e estações provisórios.

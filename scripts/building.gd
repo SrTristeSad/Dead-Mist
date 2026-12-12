@@ -2,9 +2,11 @@ extends Node3D
 
 const Art = preload("res://scripts/art.gd")
 const CELL = 3.0
-const TYPES = ["floor","wall","door"]
-const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta"}
-const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1}}
+const Farm = preload("res://scripts/farm.gd")
+const TYPES = ["floor","wall","door","campfire","chest"]
+const STATIONS = ["campfire","chest"]
+const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú"}
+const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1}}
 var records: Array = []
 var nodes: Dictionary = {}
 var preview: Node3D
@@ -34,7 +36,7 @@ func target(player: Node3D) -> Dictionary:
 
 func position_of(r: Dictionary) -> Vector3:
 	var p = Vector3(float(r.x)*CELL,0,float(r.z)*CELL)
-	if r.kind != "floor":
+	if r.kind in ["wall","door"]:
 		p += Vector3.FORWARD.rotated(Vector3.UP,float(r.facing)*PI/2.0)*CELL/2.0
 	return p
 
@@ -42,6 +44,8 @@ func key_of(r: Dictionary) -> String:
 	var p = position_of(r)
 	if r.kind=="floor":
 		return "floor:%d:%d" % [int(r.x),int(r.z)]
+	if r.kind in STATIONS:
+		return "station:%d:%d" % [int(r.x),int(r.z)]
 	return "edge:%d:%d:%d" % [roundi(p.x*2/CELL),roundi(p.z*2/CELL),int(r.facing)%2]
 
 func can_pay(bag: Dictionary,cost: Dictionary) -> bool:
@@ -57,7 +61,7 @@ func valid(r: Dictionary, player: Node3D, resources: Array, enemies: Array, bag:
 		return false
 	if nodes.has(key_of(r)) or not can_pay(bag,COSTS[r.kind]):
 		return false
-	if r.kind!="floor":
+	if r.kind in ["wall","door"]:
 		var adjacent = r.duplicate()
 		var direction = Vector3.FORWARD.rotated(Vector3.UP,float(r.facing)*PI/2.0)
 		adjacent.x += roundi(direction.x)
@@ -69,6 +73,8 @@ func valid(r: Dictionary, player: Node3D, resources: Array, enemies: Array, bag:
 			return false
 		if Vector2(player.position.x,player.position.z).distance_to(v)<1.8:
 			return false
+	if r.kind in STATIONS and Vector2(player.position.x,player.position.z).distance_to(v)<1.65:
+		return false
 	for record in resources:
 		if v.distance_to(Vector2(float(record.x),float(record.z)))<2.2:
 			return false
@@ -94,8 +100,10 @@ func update_preview(player: Node3D,resources: Array,enemies: Array,bag: Dictiona
 	preview.position = p
 	preview.rotation.y = 0.0 if candidate.kind=="floor" else float(candidate.facing)*PI/2.0
 	var size = Vector3(2.95,0.13,2.95) if candidate.kind=="floor" else Vector3(2.95,2.4,0.18)
+	if candidate.kind in STATIONS:
+		size = Vector3(1.35,0.85,1.15)
 	var color = Color("#6bbd8a") if allowed else Color("#d25f53")
-	var m = Art.box(preview,size,color,Vector3(0,0.08 if candidate.kind=="floor" else 1.2,0))
+	var m = Art.box(preview,size,color,Vector3(0,0.08 if candidate.kind=="floor" else (0.43 if candidate.kind in STATIONS else 1.2),0))
 	var mat = m.material_override as StandardMaterial3D
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color.a = 0.45
@@ -131,6 +139,36 @@ func _spawn(r: Dictionary) -> void:
 	add_child(node)
 	nodes[key_of(r)] = node
 	var wood = Color("#786044")
+	if r.kind=="campfire":
+		for i in range(9):
+			var a = i*TAU/9.0
+			Art.rock(node,Vector3(0.38,0.24,0.33),Color("#777d78"),Vector3(cos(a)*0.55,0.13,sin(a)*0.55))
+		for i in range(3):
+			var log = Art.box(node,Vector3(0.90,0.17,0.19),wood,Vector3(0,0.15+i*0.05,0))
+			log.rotation.y = i*TAU/3.0
+		var flame = Node3D.new()
+		flame.name = "Flame"
+		node.add_child(flame)
+		for i in range(3):
+			var fire = Art.cylinder(flame,0.16,0.0,0.60+i*0.09,Color("#e48a3e") if i%2==0 else Color("#f2c568"),Vector3((i-1)*0.17,0.52,0))
+			fire.rotation.z = (i-1)*0.18
+		var light = OmniLight3D.new()
+		light.light_color = Color("#ffae57")
+		light.omni_range = 5.0
+		light.light_energy = 1.4
+		light.position.y = 0.7
+		flame.add_child(light)
+		flame.visible = false
+		_solid(node,Vector3(1.25,0.35,1.25),Vector3(0,0.175,0))
+		return
+	if r.kind=="chest":
+		Art.box(node,Vector3(1.40,0.64,0.86),wood,Vector3(0,0.39,0))
+		Art.box(node,Vector3(1.46,0.13,0.92),wood.lightened(0.15),Vector3(0,0.78,0))
+		for x in [-0.54,0.54]:
+			Art.box(node,Vector3(0.11,0.67,0.89),wood.darkened(0.25),Vector3(x,0.39,0))
+		Art.box(node,Vector3(0.18,0.19,0.07),Color("#bca46b"),Vector3(0,0.60,-0.46))
+		_solid(node,Vector3(1.46,0.85,0.92),Vector3(0,0.425,0))
+		return
 	if r.kind=="floor":
 		for i in range(6):
 			Art.box(node,Vector3(0.48,0.08,2.96),wood.lightened(float(i%3)*0.045),Vector3(-1.25+i*0.5,0.045,0))
@@ -188,3 +226,26 @@ func occupied(point: Vector2) -> bool:
 		if point.distance_to(Vector2(p.x,p.z))<2.1:
 			return true
 	return false
+
+func nearest_station(player: Node3D,kind: String) -> Dictionary:
+	var nearest: Dictionary = {}
+	var best = 3.2
+	for record in records:
+		if record.kind!=kind:
+			continue
+		var distance = position_of(record).distance_to(player.position)
+		if distance<best:
+			best = distance
+			nearest = record
+	return nearest
+
+func update_stations(now: float) -> void:
+	for record in records:
+		if record.kind!="campfire":
+			continue
+		var node = nodes.get(key_of(record))
+		if is_instance_valid(node):
+			var flame = node.get_node_or_null("Flame")
+			if is_instance_valid(flame):
+				flame.visible = bool(record.get("cooking",false)) and now<float(record.get("ready_at",0.0))
+				flame.scale.y = 1.0+sin(now*9.0)*0.13

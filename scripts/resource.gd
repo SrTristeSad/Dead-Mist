@@ -1,7 +1,7 @@
 extends StaticBody3D
 
 const Art = preload("res://scripts/art.gd")
-const TREE_TIME = 100.0
+const Farm = preload("res://scripts/farm.gd")
 var record: Dictionary
 var stage = -1
 var visuals: Node3D
@@ -18,12 +18,7 @@ func _ready() -> void:
 
 func refresh(now: float) -> void:
 	var kind = str(record.get("kind","tree"))
-	var new_stage = 3
-	if kind == "tree" and record.has("planted"):
-		var age = now-float(record["planted"])
-		if record.get("watered",false):
-			age += maxf(0.0,now-float(record.get("water_time",now)))*0.18
-		new_stage = clampi(int(floor(age/(TREE_TIME/3.0))),0,3)
+	var new_stage = Farm.stage(record,now)
 	if stage == new_stage:
 		return
 	stage = new_stage
@@ -38,6 +33,22 @@ func refresh(now: float) -> void:
 		Art.cylinder(visuals,1.15*size,0.0,2.15*size,Color("#537655"),Vector3(0,3.5*size,0))
 		if stage >= 2:
 			_set_collider(0.32*size,2.2*size)
+	elif kind in Farm.CROPS:
+		var soil = Color("#69523c")
+		Art.rock(visuals,Vector3(0.85,0.10,0.85),soil,Vector3(0,0.045,0))
+		var scale_to = [0.08,0.35,0.70,1.0][stage]
+		if stage==0:
+			Art.rock(visuals,Vector3(0.12,0.06,0.12),Color("#b69b61"),Vector3(0,0.10,0))
+		else:
+			for i in range(5):
+				var a = i*TAU/5.0
+				var leaf = Art.rock(visuals,Vector3(0.19,0.42,0.12)*scale_to,Color("#537c42"),Vector3(cos(a)*0.12*scale_to,0.16+0.14*scale_to,sin(a)*0.12*scale_to))
+				leaf.rotation.z = sin(a)*0.65
+				leaf.rotation.x = cos(a)*0.65
+			if stage==3 and kind=="carrot":
+				Art.cylinder(visuals,0.06,0.14,0.20,Color("#cf803d"),Vector3(0,0.14,0))
+			elif stage==3:
+				Art.rock(visuals,Vector3(0.25,0.16,0.19),Color("#b4a076"),Vector3(0.18,0.13,0.13))
 	elif kind == "berries":
 		Art.rock(visuals,Vector3(1.3,0.85,1.15),Color("#64794a"),Vector3(0,0.44,0))
 		for n in range(5):

@@ -3,6 +3,11 @@ extends Node3D
 const Zone = preload("res://scripts/zone.gd")
 const Player = preload("res://scripts/player.gd")
 const Building = preload("res://scripts/building.gd")
+const Farm = preload("res://scripts/farm.gd")
+var crop_selection = 0
+var storage_selection = 0
+var hud_food: Label
+var hud_station: Label
 const RECIPES = {"axe":{"wood":3,"stone":2},"pickaxe":{"wood":3,"stone":3},"spear":{"wood":4,"iron":2}}
 const TOOL_NAMES = {"axe":"Machado","pickaxe":"Picareta","spear":"Lança"}
 var structures: Array = []
@@ -22,7 +27,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -60,7 +65,8 @@ func _setup_input() -> void:
 		"gather":[KEY_E],"attack":[KEY_F],"plant":[KEY_P],
 		"water_tree":[KEY_R],"eat":[KEY_Q],"drink":[KEY_G],"save_game":[KEY_F5],
 		"build_mode":[KEY_B],"build_next":[KEY_N],"build_rotate":[KEY_V],"build_place":[KEY_C],"door":[KEY_T],
-		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3]
+		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
+		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -171,7 +177,20 @@ func _process(delta: float) -> void:
 	for tool in ["axe","pickaxe","spear"]:
 		if Input.is_action_just_pressed("craft_"+tool):
 			craft(tool)
+	if Input.is_action_just_pressed("crop_next"):
+		next_crop()
+	if Input.is_action_just_pressed("crop_plant"):
+		plant_crop()
+	if Input.is_action_just_pressed("cook"):
+		cook_food()
+	if Input.is_action_just_pressed("storage_next"):
+		next_storage()
+	if Input.is_action_just_pressed("deposit"):
+		transfer_storage(true)
+	if Input.is_action_just_pressed("withdraw"):
+		transfer_storage(false)
 	if is_instance_valid(building):
+		building.update_stations(elapsed)
 		building.update_preview(player,zone.records,get_tree().get_nodes_in_group("zombies"),bag)
 	refresh_time += delta
 	if refresh_time >= 0.5:
@@ -212,8 +231,8 @@ func gather() -> void:
 		_notice("Nenhum recurso ao alcance.")
 		return
 	var kind = str(obj.record["kind"])
-	if kind == "tree" and obj.stage < 3:
-		_notice("A árvore ainda está crescendo.")
+	if (kind=="tree" or kind in Farm.CROPS) and obj.stage<3:
+		_notice("Ainda está crescendo.")
 		return
 	if kind in ["tree","stone","iron"]:
 		var power = 1
@@ -229,6 +248,13 @@ func gather() -> void:
 		_add_item("wood",4)
 		_add_item("seeds",1)
 		_notice("+4 madeira, +1 semente")
+	elif kind=="carrot":
+		_add_item("carrot",3)
+		_add_item("carrot_seed",2)
+		_notice("+3 cenouras, +2 sementes")
+	elif kind=="potato":
+		_add_item("potato",3)
+		_notice("+3 batatas")
 	elif kind == "berries":
 		_add_item("berries",3)
 		_notice("+3 frutos")
@@ -294,9 +320,17 @@ func plant() -> void:
 	save_game()
 
 func water_tree() -> void:
-	var obj = _nearest("resources",4.0,"tree")
-	if obj == null or not obj.record.has("planted") or obj.stage>=3:
-		_notice("Aproxime-se de uma árvore plantada em crescimento.")
+	var obj: Node3D = null
+	var best = 4.0
+	for candidate in get_tree().get_nodes_in_group("resources"):
+		if not candidate.record.has("planted") or candidate.stage>=3:
+			continue
+		var d = player.position.distance_to(candidate.position)
+		if d<best:
+			best = d
+			obj = candidate
+	if obj == null:
+		_notice("Aproxime-se de uma planta em crescimento.")
 		return
 	if obj.record.get("watered",false):
 		_notice("Esta árvore já recebeu água.")
@@ -307,16 +341,23 @@ func water_tree() -> void:
 	obj.record["watered"] = true
 	obj.record["water_time"] = elapsed
 	_add_item("water",-1)
-	_notice("Árvore regada: crescimento 18% mais rápido.")
+	_notice("Planta regada: crescimento 18% mais rápido.")
 	save_game()
 
 func eat() -> void:
-	if int(bag["berries"])>0 and hunger<99.9:
-		_add_item("berries",-1)
-		hunger = minf(100.0,hunger+18.0)
-		_notice("Você comeu frutos.")
-	else:
-		_notice("Sem frutos ou você não está com fome.")
+	if hunger>=99.9:
+		_notice("Você não está com fome.")
+		return
+	# Prefer a smaller meal when only a little hunger is missing.
+	var choices = ["carrot","berries","cooked_potato"] if hunger>82.0 else ["cooked_potato","berries","carrot"]
+	for food in choices:
+		if int(bag[food])>0:
+			_add_item(food,-1)
+			hunger = minf(100.0,hunger+float(Farm.FOOD[food]))
+			_notice("Você comeu: "+Farm.NAMES[food])
+			save_game()
+			return
+	_notice("Sem alimento pronto. Asse as batatas na fogueira.")
 
 func drink() -> void:
 	if int(bag["water"])>0 and thirst<99.9:
@@ -325,6 +366,83 @@ func drink() -> void:
 		_notice("Você bebeu água.")
 	else:
 		_notice("Sem água ou você não está com sede.")
+
+func next_crop() -> void:
+	crop_selection = (crop_selection+1)%Farm.CROPS.size()
+	_notice("Plantio: "+Farm.NAMES[Farm.CROPS[crop_selection]])
+
+func plant_crop() -> void:
+	if not in_base:
+		_notice("Plante alimentos na base permanente.")
+		return
+	var kind = Farm.CROPS[crop_selection]
+	var seed = Farm.SEED[kind]
+	if int(bag[seed])<1:
+		_notice("Sem sementes ou batatas para plantar.")
+		return
+	var forward = Vector3.FORWARD.rotated(Vector3.UP,player.visual.rotation.y)
+	var p = player.position+forward*1.7
+	var point = Vector2(p.x,p.z).snapped(Vector2(0.5,0.5))
+	if point.length()<4.5 or point.length()>Zone.RADIUS-5.0:
+		_notice("Mantenha livre o centro e as bordas.")
+		return
+	if is_instance_valid(building) and building.occupied(point):
+		_notice("Há uma construção neste local.")
+		return
+	for record in zone.records:
+		var gap = 1.0 if record.kind in Farm.CROPS else 2.2
+		if point.distance_to(Vector2(float(record.x),float(record.z)))<gap:
+			_notice("Espaço insuficiente para plantar.")
+			return
+	if _nearest("zombies",3.0)!=null:
+		_notice("Há um zumbi perto demais.")
+		return
+	var record = {"kind":kind,"x":point.x,"z":point.y,"planted":elapsed,"watered":false}
+	zone.records.append(record)
+	zone.spawn_resource(record,elapsed)
+	_add_item(seed,-1)
+	_notice("Plantado: "+Farm.NAMES[kind])
+	save_game()
+
+func station(kind: String) -> Dictionary:
+	if not is_instance_valid(building):
+		return {}
+	return building.nearest_station(player,kind)
+
+func cook_food() -> void:
+	var fire = station("campfire")
+	if fire.is_empty():
+		_notice("Aproxime-se de uma fogueira.")
+		return
+	match Farm.cook(fire,bag,elapsed):
+		"started":
+			_notice("Batata assando: 12 segundos.")
+		"waiting":
+			_notice("Ainda assando.")
+		"collected":
+			_notice("+1 batata assada")
+		"missing":
+			_notice("Precisa de 1 batata e 1 madeira.")
+	save_game()
+
+func next_storage() -> void:
+	storage_selection = (storage_selection+1)%Farm.STORAGE.size()
+	_notice("Selecionado: "+Farm.NAMES[Farm.STORAGE[storage_selection]])
+
+func transfer_storage(depositing: bool) -> void:
+	var chest = station("chest")
+	if chest.is_empty():
+		_notice("Aproxime-se de um baú.")
+		return
+	if not chest.has("items"):
+		chest["items"] = {}
+	var item = Farm.STORAGE[storage_selection]
+	var amount = Farm.transfer(chest.items,bag,item,depositing)
+	if amount==0:
+		_notice("Nada para transferir ou baú cheio.")
+		return
+	_notice(("%d guardados: " if depositing else "%d retirados: ")%amount+Farm.NAMES[item])
+	save_game()
 
 func craft(tool: String) -> void:
 	if not RECIPES.has(tool):
@@ -416,7 +534,7 @@ func _load_game() -> void:
 	expedition = int(data.get("expedition",0))
 
 func _resource_name(kind: String) -> String:
-	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água"}.get(kind,kind)
+	return {"tree":"árvore","stone":"pedra","iron":"ferro","berries":"frutos","water":"água","carrot":"cenoura","potato":"batata"}.get(kind,kind)
 
 func _notice(text: String) -> void:
 	if is_instance_valid(hud_message):
@@ -471,10 +589,12 @@ func _make_hud() -> void:
 	var info = VBoxContainer.new()
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.2"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.3"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
+	hud_food = _label(info)
+	hud_station = _label(info)
 	hud_hint = _label(info)
 	hud_message = _label(info,18)
 	hud_message.modulate = Color("#e9d6a4")
@@ -518,11 +638,33 @@ func _make_hud() -> void:
 	_button(build_buttons,"1 • Machado",func(): craft("axe"))
 	_button(build_buttons,"2 • Picareta",func(): craft("pickaxe"))
 	_button(build_buttons,"3 • Lança",func(): craft("spear"))
+	var farm_buttons = GridContainer.new()
+	farm_buttons.columns = 6
+	layout.add_child(farm_buttons)
+	_button(farm_buttons,"X • Cultivo",next_crop)
+	_button(farm_buttons,"H • Plantar alimento",plant_crop)
+	_button(farm_buttons,"K • Assar / colher",cook_food)
+	_button(farm_buttons,"L • Item do baú",next_storage)
+	_button(farm_buttons,"J • Guardar",func(): transfer_storage(true))
+	_button(farm_buttons,"U • Retirar",func(): transfer_storage(false))
 
 func _update_hud() -> void:
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
 	hud_tools.text = "Ferramentas: Machado %d | Picareta %d | Lança %d" % [bag["axe"],bag["pickaxe"],bag["spear"]]
+	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
+	hud_station.text = ""
+	var chest = station("chest")
+	if not chest.is_empty():
+		var items = chest.get("items",{})
+		var selected = Farm.STORAGE[storage_selection]
+		hud_station.text = "Baú %d/%d | %s: %d | L troca, J guarda, U retira" % [Farm.storage_total(items),Farm.CHEST_CAPACITY,Farm.NAMES[selected],int(items.get(selected,0))]
+	var fire = station("campfire")
+	if not fire.is_empty():
+		var state = "1 batata + 1 madeira"
+		if fire.get("cooking",false):
+			state = "Pronta para retirar" if elapsed>=float(fire.ready_at) else "Assando: %ds" % ceili(float(fire.ready_at)-elapsed)
+		hud_station.text += (" | " if hud_station.text!="" else "")+"Fogueira: "+state
 	if is_instance_valid(building) and building.mode:
 		var kind = Building.TYPES[building.selection]
 		hud_hint.text = "Construir: "+Building.NAMES[kind]+" | Custo: "+str(Building.COSTS[kind])+" | "+("Livre" if building.allowed else "Bloqueado")
@@ -530,6 +672,8 @@ func _update_hud() -> void:
 	var resource = _nearest("resources",3.0)
 	if resource != null:
 		hud_hint.text = "Perto: "+_resource_name(str(resource.record["kind"]))
+		if resource.record.has("planted"):
+			hud_hint.text += " | Crescimento: %d%%" % int(Farm.growth(resource.record,elapsed)*100.0)
 	else:
 		hud_hint.text = "Névoa → "+("nova expedição" if in_base else "abrigo")+"  |  WASD / setas • roda: zoom"
 

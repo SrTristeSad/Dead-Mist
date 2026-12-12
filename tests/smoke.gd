@@ -70,6 +70,46 @@ func _run() -> void:
 	game._enter_zone(true)
 	if game.building.records.size()!=built or built!=3:
 		failures.append("Construction persistence")
+	# Farm timing, irrigation, station storage and cooking.
+	var Farm = load("res://scripts/farm.gd")
+	var crop = {"kind":"carrot","planted":0.0,"watered":true,"water_time":20.0}
+	if Farm.stage(crop,60.0)!=2 or Farm.stage(crop,65.0)!=3:
+		failures.append("Crop growth/irrigation")
+	var items = {}
+	var supply = {"wood":65,"potato":2,"cooked_potato":0}
+	if Farm.transfer(items,supply,"wood",true,70)!=60 or supply.wood!=5:
+		failures.append("Chest capacity")
+	if Farm.transfer(items,supply,"wood",false,5)!=5 or items.wood!=55 or supply.wood!=10:
+		failures.append("Chest withdrawal")
+	var fire = {"kind":"campfire"}
+	if Farm.cook(fire,supply,10.0)!="started" or supply.wood!=9 or supply.potato!=1:
+		failures.append("Cooking cost")
+	if Farm.cook(fire,supply,21.0)!="waiting" or Farm.cook(fire,supply,22.0)!="collected" or supply.cooked_potato!=1:
+		failures.append("Cooking finish")
+	game.zone.records.clear()
+	game.player.position = Vector3(0,0.1,5.9)
+	game.player.visual.rotation.y = PI
+	game.bag["wood"] = 30
+	game.bag["stone"] = 10
+	game.bag["iron"] = 10
+	game.building.selection = 3
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Build campfire")
+	game.player.position = Vector3(6,0.1,5.9)
+	game.building.selection = 4
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Build chest")
+	else:
+		var chest = game.building.records.back()
+		chest["items"] = {"wood":7}
+	game._enter_zone(false)
+	game._enter_zone(true)
+	var found_chest = false
+	for structure in game.building.records:
+		if structure.kind=="chest":
+			found_chest = int(structure.get("items",{}).get("wood",0))==7
+	if not found_chest:
+		failures.append("Chest persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

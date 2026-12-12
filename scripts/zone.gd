@@ -30,9 +30,9 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 		records = existing.duplicate(true)
 	else:
 		var abundance = rng.randf_range(0.0,1.0) if not base else 0.6
-		var counts = {"tree":int(48*abundance),"stone":int(18*abundance),"iron":rng.randi_range(0,10),"berries":int(14*abundance),"water":rng.randi_range(0,5)}
+		var counts = {"tree":int(48*abundance),"stone":int(18*abundance),"iron":rng.randi_range(0,10),"berries":int(14*abundance),"water":rng.randi_range(0,5),"carrot":rng.randi_range(0,5),"potato":rng.randi_range(0,5)}
 		if base:
-			counts = {"tree":24,"stone":10,"iron":3,"berries":6,"water":2}
+			counts = {"tree":24,"stone":10,"iron":3,"berries":6,"water":2,"carrot":3,"potato":3}
 		for kind in counts:
 			for i in range(int(counts[kind])):
 				var p = _free_point(6.5,32.0)
