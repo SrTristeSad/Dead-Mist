@@ -35,6 +35,8 @@ var herd: Array = []
 var herd_timer = 0.0
 var feeder_panel: PanelContainer
 var feeder_status: Label
+var trough_panel: PanelContainer
+var trough_status: Label
 var base_spawn_left = 70.0
 var cooking_selection = 0
 var hud_animals: Label
@@ -112,7 +114,7 @@ func _setup_input() -> void:
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
 		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
-		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7]
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7],"trough":[KEY_8]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -146,6 +148,8 @@ func _enter_zone(base: bool) -> void:
 	pending_clicks.clear()
 	if is_instance_valid(feeder_panel):
 		feeder_panel.visible = false
+	if is_instance_valid(trough_panel):
+		trough_panel.visible = false
 	in_base = base
 	if base:
 		base_spawn_left = rng.randf_range(55.0,85.0)
@@ -228,6 +232,8 @@ func _process(delta: float) -> void:
 		refuel_quad()
 	if Input.is_action_just_pressed("feeder"):
 		toggle_feeder()
+	if Input.is_action_just_pressed("trough"):
+		toggle_trough()
 	message_time = maxf(0.0,message_time-delta)
 	if message_time <= 0.0:
 		hud_message.text = ""
@@ -292,11 +298,13 @@ func _process(delta: float) -> void:
 		next_cooking()
 	herd_timer += delta
 	if herd_timer>=1.0:
+		var animal_delta = herd_timer
 		herd_timer = 0.0
 		var births = Herd.tick(herd,elapsed,rng)
 		if in_base:
 			_place_herd()
 			_update_feeders()
+			_update_troughs(animal_delta)
 		if births>0:
 			_notice("Nasceu um filhote na sua criação!")
 		for animal in get_tree().get_nodes_in_group("animals"):
@@ -347,7 +355,7 @@ func _physics_process(_delta: float) -> void:
 	click_world(point)
 
 func click_world(screen: Vector2) -> void:
-	if player.driving or feeder_panel.visible:
+	if player.driving or feeder_panel.visible or trough_panel.visible:
 		return
 	var start = camera.project_ray_origin(screen)
 	var end = start+camera.project_ray_normal(screen)*150.0
@@ -359,6 +367,12 @@ func click_world(screen: Vector2) -> void:
 	var obj = hit.collider
 	if obj is Area3D and obj.is_in_group("resource_picker"):
 		obj = obj.get_parent()
+	if obj.is_in_group("trough"):
+		if player.global_position.distance_to(obj.global_position)<3.4:
+			toggle_trough()
+		else:
+			_notice("Aproxime-se do bebedouro.")
+		return
 	if obj.is_in_group("feeder"):
 		if player.global_position.distance_to(obj.global_position)<3.4:
 			toggle_feeder()
@@ -1184,7 +1198,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.17"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.18"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1243,6 +1257,7 @@ func _make_hud() -> void:
 	_button(build_buttons,"5 • Quadriciclo",toggle_quad)
 	_button(build_buttons,"6 • Abastecer",refuel_quad)
 	_button(build_buttons,"7 • Comedouro",toggle_feeder)
+	_button(build_buttons,"8 • Bebedouro",toggle_trough)
 	var farm_buttons = GridContainer.new()
 	farm_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	farm_buttons.columns = 6
@@ -1267,6 +1282,7 @@ func _make_hud() -> void:
 	inventory_panel.offset_top = 16
 	inventory_panel.setup(equip_item,toggle_inventory,craft,craft_ammo,maintain_equipment)
 	_make_feeder_panel(root)
+	_make_trough_panel(root)
 
 func _update_hud() -> void:
 	hud_quad.text = "Quadriciclo: %d%% combustível | Reserva: %d | %s" % [int(quad_data.fuel),bag.fuel,"5 descer • 6 abastecer" if player.driving else "5 montar"] if quad_data.owned else "Quadriciclo: procure um abandonado • 5 ferros para recuperar"
@@ -1290,18 +1306,23 @@ func _update_hud() -> void:
 		_refresh_inventory()
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
 	_refresh_feeder_panel()
+	_refresh_trough_panel()
 	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
 	var nearby = _near_animal(3.0)
 	if nearby!=null:
 		hud_animals.text += " | "+Herd.LABELS[nearby.record.kind]+(" ♀" if nearby.record.female else " ♂")+(" (criação)" if nearby.domestic else " (silvestre)")
 		if nearby.domestic:
 			hud_animals.text += " | "+("Alimentado" if elapsed<float(nearby.record.fed_until) else "Sem alimento")
+			hud_animals.text += " | "+("Hidratado" if elapsed<float(nearby.record.get("water_until",0.0)) else "Precisa de água")
 	hud_station.text = ""
 	var chest = station("chest")
 	if not chest.is_empty():
 		var items = chest.get("items",{})
 		var selected = Farm.STORAGE[storage_selection]
 		hud_station.text = "Baú %d/%d | %s: %d | L troca, J guarda, U retira" % [Farm.storage_total(items),Farm.CHEST_CAPACITY,Farm.NAMES[selected],int(items.get(selected,0))]
+	var trough = station("trough")
+	if not trough.is_empty():
+		hud_station.text += (" | " if hud_station.text!="" else "")+"Bebedouro %d/%d • 8 gerencia" % [Herd.water_stock(trough),Herd.WATER_CAPACITY]
 	var nearby_feeder = station("feeder")
 	if not nearby_feeder.is_empty():
 		var stock = nearby_feeder.get("feed",{})
@@ -1542,6 +1563,7 @@ func toggle_feeder() -> void:
 		_notice("Aproxime-se de um comedouro acessível.")
 		return
 	inventory_panel.visible = false
+	trough_panel.visible = false
 	feeder_panel.visible = true
 	_refresh_feeder_panel()
 
@@ -1626,4 +1648,107 @@ func _update_feeders() -> void:
 			building.update_feeder(nearest)
 			fed = true
 	if fed:
+		save_game()
+
+func _make_trough_panel(root: Control) -> void:
+	trough_panel = PanelContainer.new()
+	root.add_child(trough_panel)
+	trough_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	trough_panel.offset_left = -340
+	trough_panel.offset_right = -20
+	trough_panel.offset_top = 16
+	var margin = MarginContainer.new()
+	for edge in ["top","bottom","left","right"]:
+		margin.add_theme_constant_override("margin_"+edge,12)
+	trough_panel.add_child(margin)
+	var layout = VBoxContainer.new()
+	margin.add_child(layout)
+	var title = _label(layout,22)
+	title.text = "BEBEDOURO"
+	trough_status = _label(layout,15)
+	var description = _label(layout,13)
+	description.text = "Animais bebem automaticamente.\nA chuva repõe a reserva."
+	_button(layout,"Guardar até 4 águas",_transfer_trough.bind(true))
+	_button(layout,"Retirar até 4 águas",_transfer_trough.bind(false))
+	_button(layout,"Fechar",toggle_trough)
+	trough_panel.visible = false
+
+func _accessible_trough() -> Dictionary:
+	if not in_base or not is_instance_valid(building) or player.driving:
+		return {}
+	var record = station("trough")
+	if record.is_empty():
+		return {}
+	var point = building.position_of(record)+Vector3.UP*0.8
+	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.85,point,1)
+	return record if get_world_3d().direct_space_state.intersect_ray(query).is_empty() else {}
+
+func toggle_trough() -> void:
+	if trough_panel.visible:
+		trough_panel.visible = false
+		return
+	if _accessible_trough().is_empty():
+		_notice("Aproxime-se de um bebedouro acessível.")
+		return
+	inventory_panel.visible = false
+	feeder_panel.visible = false
+	trough_panel.visible = true
+	_refresh_trough_panel()
+
+func _refresh_trough_panel() -> void:
+	if not is_instance_valid(trough_panel) or not trough_panel.visible:
+		return
+	var record = _accessible_trough()
+	if record.is_empty():
+		trough_panel.visible = false
+		return
+	trough_status.text = "Água: %d/%d\nMochila: %d\nChuva: %s" % [Herd.water_stock(record),Herd.WATER_CAPACITY,bag.water,"Sim" if weather.rain>0.01 else "Não"]
+
+func _transfer_trough(deposit: bool) -> void:
+	var record = _accessible_trough()
+	if record.is_empty():
+		return
+	var amount = Herd.transfer_water(record,bag,deposit)
+	if amount>0:
+		building.update_trough(record)
+		save_game()
+		_notice("%d águas transferidas." % amount)
+	else:
+		_notice("Sem água disponível ou bebedouro cheio.")
+	_refresh_trough_panel()
+
+func _update_troughs(seconds: float) -> void:
+	if not is_instance_valid(building):
+		return
+	var troughs: Array = []
+	var changed = false
+	for record in building.records:
+		if record.kind=="trough":
+			troughs.append(record)
+			if Herd.collect_rain(record,weather.rain,seconds)>0:
+				changed = true
+			building.update_trough(record)
+	if troughs.is_empty():
+		return
+	for animal in get_tree().get_nodes_in_group("animals"):
+		if not animal.domestic or animal.is_queued_for_deletion() or animal.fleeing or float(animal.record.get("water_until",0.0))>elapsed:
+			continue
+		var nearest: Dictionary = {}
+		var best = Herd.FEEDER_RANGE
+		for record in troughs:
+			if Herd.water_stock(record)<=0:
+				continue
+			var point = building.position_of(record)
+			var distance = animal.global_position.distance_to(point)
+			if distance>=best:
+				continue
+			var query = PhysicsRayQueryParameters3D.create(animal.global_position+Vector3.UP*0.45,point+Vector3.UP*0.8,1)
+			if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+				continue
+			nearest = record
+			best = distance
+		if not nearest.is_empty() and Herd.drink_at_trough(animal.record,nearest,elapsed):
+			building.update_trough(nearest)
+			changed = true
+	if changed:
 		save_game()

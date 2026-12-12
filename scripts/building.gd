@@ -6,11 +6,11 @@ signal defense_changed(kind: String, destroyed: bool)
 const RESISTANCE = {"wall":90,"door":65,"fence":45,"gate":55}
 const REPAIR_AMOUNT = 25
 const Farm = preload("res://scripts/farm.gd")
-const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch","workbench","feeder"]
+const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch","workbench","feeder","trough"]
 const EDGES = ["wall","door","fence","gate"]
-const STATIONS = ["campfire","chest","torch","workbench","feeder"]
-const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha","workbench":"Bancada","feeder":"Comedouro"}
-const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1},"workbench":{"wood":8,"iron":3},"feeder":{"wood":4,"stone":2}}
+const STATIONS = ["campfire","chest","torch","workbench","feeder","trough"]
+const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha","workbench":"Bancada","feeder":"Comedouro","trough":"Bebedouro"}
+const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1},"workbench":{"wood":8,"iron":3},"feeder":{"wood":4,"stone":2},"trough":{"wood":3,"stone":4}}
 var records: Array = []
 var nodes: Dictionary = {}
 var preview: Node3D
@@ -106,7 +106,7 @@ func update_preview(player: Node3D,resources: Array,enemies: Array,bag: Dictiona
 	var size = Vector3(2.95,0.13,2.95) if candidate.kind=="floor" else Vector3(2.95,2.4,0.18)
 	if candidate.kind in STATIONS:
 		size = Vector3(1.35,0.85,1.15)
-	if candidate.kind=="feeder":
+	if candidate.kind in ["feeder","trough"]:
 		size = Vector3(1.6,0.65,0.85)
 	if candidate.kind=="workbench":
 		size = Vector3(1.9,1.25,0.9)
@@ -171,8 +171,12 @@ func _spawn(r: Dictionary) -> void:
 		node.add_child(label)
 		_update_integrity(r)
 	var wood = Color("#786044")
+	if r.kind=="trough":
+		_spawn_trough(node,r)
+		return
 	if r.kind=="feeder":
 		_spawn_feeder(node,wood)
+		update_feeder(r)
 		return
 	if r.kind=="workbench":
 		_spawn_workbench(node,wood)
@@ -436,3 +440,27 @@ func update_feeder(record: Dictionary) -> void:
 		var total = int(stock.get("berries",0))+int(stock.get("carrot",0))
 		fill.visible = total>0
 		fill.position.y = 0.31+0.17*clampf(float(total)/20.0,0.0,1.0)
+
+func _spawn_trough(node: Node3D,record: Dictionary) -> void:
+	var stone = Color("#737c80")
+	Art.box(node,Vector3(1.6,0.15,0.85),stone.darkened(0.15),Vector3(0,0.15,0))
+	for side in [-1,1]:
+		Art.box(node,Vector3(1.6,0.38,0.12),stone,Vector3(0,0.40,side*0.36))
+		Art.box(node,Vector3(0.14,0.38,0.72),stone.lightened(0.1),Vector3(side*0.73,0.40,0))
+	_solid(node,Vector3(1.6,0.59,0.85),Vector3(0,0.295,0))
+	for child in node.get_children():
+		if child is StaticBody3D:
+			child.add_to_group("trough")
+	var water = Art.box(node,Vector3(1.30,0.035,0.57),Color("#638d9b"),Vector3(0,0.28,0))
+	water.name = "WaterFill"
+	update_trough(record)
+
+func update_trough(record: Dictionary) -> void:
+	var node = nodes.get(key_of(record))
+	if not is_instance_valid(node):
+		return
+	var fill = node.get_node_or_null("WaterFill")
+	if fill!=null:
+		var stock = clampi(int(record.get("water",0)),0,16)
+		fill.visible = stock>0
+		fill.position.y = 0.26+0.26*float(stock)/16.0

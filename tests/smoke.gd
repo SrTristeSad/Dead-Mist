@@ -388,14 +388,14 @@ func _run() -> void:
 	# Feed storage, animal-specific food, expiration and capacity.
 	var Feed = load("res://scripts/husbandry.gd")
 	var feeder = {"kind":"feeder"}
-	var feed_bag = {"berries":30,"carrot":10}
-	if Feed.transfer_feed(feeder,feed_bag,"berries",true,18)!=18 or Feed.transfer_feed(feeder,feed_bag,"carrot",true,5)!=2:
+	var feeder_test_bag = {"berries":30,"carrot":10}
+	if Feed.transfer_feed(feeder,feeder_test_bag,"berries",true,18)!=18 or Feed.transfer_feed(feeder,feeder_test_bag,"carrot",true,5)!=2:
 		failures.append("Feeder capacity")
 	var fed_hen = Feed.make("chicken",true,0.0)
 	var fed_rabbit = Feed.make("rabbit",true,0.0)
 	if not Feed.feed_at_feeder(fed_hen,feeder,0.0) or feeder.feed.berries!=17 or not Feed.feed_at_feeder(fed_rabbit,feeder,0.0) or feeder.feed.carrot!=1:
 		failures.append("Species feed")
-	if Feed.feed_at_feeder(fed_hen,feeder,1.0) or Feed.transfer_feed(feeder,feed_bag,"carrot",false,5)!=1:
+	if Feed.feed_at_feeder(fed_hen,feeder,1.0) or Feed.transfer_feed(feeder,feeder_test_bag,"carrot",false,5)!=1:
 		failures.append("Feeder duplicate consumption")
 	if Feed.feed_at_feeder(fed_rabbit,feeder,180.0) or not Feed.feed_at_feeder(fed_hen,feeder,180.0):
 		failures.append("Feeder expiration")
@@ -421,6 +421,42 @@ func _run() -> void:
 				restored = true
 		if not restored:
 			failures.append("Feeder save persistence")
+	# Water storage and rain collection are capped and do not duplicate inventory.
+	var water_test = {"kind":"trough"}
+	var water_bag = {"water":20}
+	if Feed.transfer_water(water_test,water_bag,true,20)!=16 or water_bag.water!=4:
+		failures.append("Trough capacity")
+	var thirsty = Feed.make("rabbit",true,0.0)
+	if not Feed.drink_at_trough(thirsty,water_test,0.0) or water_test.water!=15 or thirsty.water_until!=240.0:
+		failures.append("Animal drinking")
+	if Feed.drink_at_trough(thirsty,water_test,1.0):
+		failures.append("Duplicate drinking")
+	if Feed.collect_rain(water_test,1.0,11.0)!=0 or Feed.collect_rain(water_test,1.0,11.0)!=1 or water_test.water!=16:
+		failures.append("Rain collection")
+	if Feed.collect_rain(water_test,1.0,99.0)!=0 or Feed.transfer_water(water_test,water_bag,false,4)!=4 or water_bag.water!=8:
+		failures.append("Trough overflow and withdrawal")
+	game.zone.records.clear()
+	game.bag.wood = 20
+	game.bag.stone = 20
+	game.player.position = Vector3(21,0.1,-5.9)
+	game.player.visual.rotation.y = 0.0
+	game.building.selection = 10
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Trough placement")
+	else:
+		var built_trough = game.building.records.back()
+		if game.bag.wood!=17 or game.bag.stone!=16:
+			failures.append("Trough cost")
+		game.bag.water = 6
+		Feed.transfer_water(built_trough,game.bag,true)
+		game._enter_zone(false)
+		game._enter_zone(true)
+		var has_trough = false
+		for structure in game.building.records:
+			if structure.kind=="trough" and Feed.water_stock(structure)==4:
+				has_trough = true
+		if not has_trough:
+			failures.append("Trough persistence")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

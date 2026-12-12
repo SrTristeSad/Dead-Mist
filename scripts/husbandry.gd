@@ -11,10 +11,13 @@ const MAX_EGGS = 4
 const FEEDER_CAPACITY = 20
 const FEEDER_RANGE = 4.0
 const FEEDER_FOODS = ["berries","carrot"]
+const WATER_CAPACITY = 16
+const WATER_TIME = 240.0
+const RAIN_FILL_SECONDS = 22.0
 
 static func make(kind: String, female: bool, now: float, juvenile: bool = false) -> Dictionary:
 	return {"kind":kind,"female":female,"adult_at":now+MATURE_TIME if juvenile else now,
-		"fed_until":now,"breed_at":now+BREED_TIME,"egg_at":now+EGG_TIME,"eggs":0,"hp":2}
+		"fed_until":now,"water_until":now,"breed_at":now+BREED_TIME,"egg_at":now+EGG_TIME,"eggs":0,"hp":2}
 
 static func feed(record: Dictionary, bag: Dictionary, now: float) -> bool:
 	if float(record.get("fed_until",0.0))>now:
@@ -50,8 +53,10 @@ static func tick(herd: Array, now: float, rng: RandomNumberGenerator) -> int:
 			var distance = Vector2(float(record.x),float(record.z)).distance_to(Vector2(float(mate.x),float(mate.z)))
 			if distance>12.0:
 				continue
-			record.breed_at = now+BREED_TIME
-			mate.breed_at = now+BREED_TIME
+			var hydrated = float(record.get("water_until",0.0))>now and float(mate.get("water_until",0.0))>now
+			var interval = BREED_TIME*0.8 if hydrated else BREED_TIME
+			record.breed_at = now+interval
+			mate.breed_at = now+interval
 			var child = make(str(record.kind),rng.randf()<0.5,now,true)
 			child["fed_until"] = now+MATURE_TIME
 			births.append(child)
@@ -96,3 +101,37 @@ static func feed_at_feeder(animal: Dictionary,feeder: Dictionary,now: float) -> 
 		return false
 	var stock = feeder_stock(feeder)
 	return feed(animal,stock,now)
+
+static func water_stock(record: Dictionary) -> int:
+	return clampi(int(record.get("water",0)),0,WATER_CAPACITY)
+
+static func transfer_water(record: Dictionary,bag: Dictionary,deposit: bool,count: int = 4) -> int:
+	if record.get("kind","")!="trough":
+		return 0
+	var stock = water_stock(record)
+	var amount = mini(maxi(0,count),mini(maxi(0,int(bag.get("water",0))),WATER_CAPACITY-stock)) if deposit else mini(maxi(0,count),stock)
+	if amount<=0:
+		return 0
+	record.water = stock+amount if deposit else stock-amount
+	bag.water = int(bag.get("water",0))+( -amount if deposit else amount)
+	return amount
+
+static func drink_at_trough(animal: Dictionary,trough: Dictionary,now: float) -> bool:
+	if trough.get("kind","")!="trough" or float(animal.get("water_until",0.0))>now or water_stock(trough)<1:
+		return false
+	trough.water = water_stock(trough)-1
+	animal.water_until = now+WATER_TIME
+	return true
+
+static func collect_rain(trough: Dictionary,intensity: float,seconds: float) -> int:
+	if trough.get("kind","")!="trough" or intensity<=0.0 or seconds<=0.0:
+		return 0
+	var stock = water_stock(trough)
+	if stock>=WATER_CAPACITY:
+		trough["rain_progress"] = 0.0
+		return 0
+	var progress = clampf(float(trough.get("rain_progress",0.0)),0.0,RAIN_FILL_SECONDS)+clampf(intensity,0.0,1.0)*seconds
+	var gained = mini(WATER_CAPACITY-stock,floori(progress/RAIN_FILL_SECONDS))
+	trough.water = stock+gained
+	trough.rain_progress = 0.0 if stock+gained>=WATER_CAPACITY else fposmod(progress,RAIN_FILL_SECONDS)
+	return gained
