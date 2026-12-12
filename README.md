@@ -35,3 +35,9 @@ tests/ — testes de fumaça.
 B ativa/desativa construção; N troca piso/parede/porta; V gira; C coloca; T abre/fecha porta próxima. Prévia verde/vermelha indica disponibilidade. Paredes e portas exigem piso adjacente. Construções apenas na base, com persistência e colisão. O piso custa 3 madeira, parede 4 madeira, porta 5 madeira e 1 ferro.
 
 1 fabrica machado (3 madeira, 2 pedra); 2 picareta (3 madeira, 3 pedra); 3 lança (4 madeira, 2 ferro). Ferramentas melhoram coleta/combate automaticamente; ainda não são exibidas na mão. Sem durabilidade nesta versão. Fome, sede e plantio anteriores preservados. Zumbis não atacam através de paredes, mas ainda não contornam obstáculos de forma inteligente.
+
+## Atualizar no Windows
+Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.godot`.
+- Se você baixou o ZIP, o script usa o PowerShell do Windows para baixar a branch main, validar o projeto e copiar arquivos novos ou alterados. Não exige Git. Faz backup dos arquivos substituídos em uma pasta irmã e tenta restaurá-los se a cópia falhar. Arquivos locais extras não são removidos. O BAT em execução não é substituído; baixe uma nova cópia manualmente se o próprio atualizador mudar.
+- Se você clonou com Git, o script exige a branch main e uma árvore de trabalho limpa, e aplica somente atualizações fast-forward, sem descartar alterações locais.
+- Os salvamentos em `user://` (fora da pasta do projeto) não são modificados pelo atualizador. Não execute com o editor aberto. É necessária internet.
