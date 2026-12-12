@@ -176,6 +176,27 @@ func _run() -> void:
 				found_open = true
 		if not found_open:
 			failures.append("Gate persistence")
+	# Equipment state, durability and ammunition.
+	var Equip = load("res://scripts/equipment.gd")
+	var gear_bag = {"axe":1,"spear":1,"ammo":4}
+	var gear_wear = Equip.restore_wear(gear_bag,{"axe":1})
+	if gear_wear.axe!=1 or gear_wear.spear!=35:
+		failures.append("Equipment migration")
+	if Equip.next_item("hands",gear_bag)!="axe" or Equip.next_item("axe",gear_bag)!="spear":
+		failures.append("Equipment cycling")
+	if not Equip.use_tool("axe",gear_bag,gear_wear) or gear_bag.axe!=0 or gear_wear.axe!=0:
+		failures.append("Tool breaks")
+	if Equip.reload_amount(4,9)!=2 or Equip.reload_amount(0,3)!=3:
+		failures.append("Reload capacity")
+	game.bag["spear"] = 1
+	game.wear["spear"] = 35
+	game.equip_item("spear")
+	if game.equipped!="spear" or game.player.hand_item.get_child_count()==0:
+		failures.append("Visible equipment")
+	game.toggle_inventory()
+	if not game.inventory_panel.visible:
+		failures.append("Inventory panel")
+	game.toggle_inventory()
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

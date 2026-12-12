@@ -5,6 +5,12 @@ var visual: Node3D
 var limbs: Dictionary
 var phase = 0.0
 var speed = 6.0
+var hand_item: Node3D
+var equipped = "hands"
+var action_left = 0.0
+var action_duration = 0.35
+var action_kind = ""
+var action_angle = 0.0
 
 func _ready() -> void:
 	var hitbox = CollisionShape3D.new()
@@ -17,21 +23,60 @@ func _ready() -> void:
 	visual = Node3D.new()
 	add_child(visual)
 	limbs = Art.human(visual, false)
+	hand_item = Node3D.new()
+	limbs["arm_1"].add_child(hand_item)
+	hand_item.position = Vector3(0,-0.54,0)
 	collision_layer = 2
 	collision_mask = 1 | 4
 
 func _physics_process(delta: float) -> void:
 	var axis = Input.get_vector("left","right","up","down")
 	var direction = Vector3(axis.x,0,axis.y)
-	var target = direction * speed
+	var target = direction * speed * (0.55 if action_left>0.0 else 1.0)
 	velocity.x = move_toward(velocity.x,target.x,35.0*delta)
 	velocity.z = move_toward(velocity.z,target.z,35.0*delta)
 	velocity.y = -1.0 if is_on_floor() else velocity.y - 24.0*delta
 	move_and_slide()
-	if direction.length_squared() > 0.01:
+	if action_left>0.0:
+		visual.rotation.y = action_angle
+	elif direction.length_squared() > 0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(-direction.x,-direction.z),minf(delta*14.0,1.0))
 		phase += delta * 11.0
 	Art.animate(limbs,phase,axis.length_squared()>0.01,false)
+	if equipped!="hands":
+		limbs["arm_1"].rotation.x = 0.35 if equipped!="pistol" else 0.85
+	if action_left>0.0:
+		var progress = clampf(1.0-action_left/action_duration,0.0,1.0)
+		var swing = sin(progress*PI)
+		var angle = 0.4+1.75*swing
+		if action_kind=="shoot":
+			angle = 1.57-0.28*swing
+		elif action_kind=="thrust":
+			angle = 0.65+0.95*swing
+		limbs["arm_1"].rotation.x = angle
+		action_left = maxf(0.0,action_left-delta)
 
 func reset_motion() -> void:
 	velocity = Vector3.ZERO
+	action_left = 0.0
+
+func perform_action(kind: String,point: Vector3,duration: float = 0.35) -> void:
+	var direction = point-global_position
+	direction.y = 0.0
+	if direction.length_squared()>0.01:
+		action_angle = atan2(-direction.x,-direction.z)
+	else:
+		action_angle = visual.rotation.y
+	visual.rotation.y = action_angle
+	action_kind = kind
+	action_duration = duration
+	action_left = duration
+
+func set_equipment(item: String) -> void:
+	if item==equipped:
+		return
+	equipped = item
+	for child in hand_item.get_children():
+		hand_item.remove_child(child)
+		child.queue_free()
+	Art.equipment(hand_item,item)

@@ -49,7 +49,7 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 		for ruin in ruins:
 			var loot_pos = Vector2(float(ruin.x),float(ruin.z))
 			records.append({"kind":"loot","x":loot_pos.x,"z":loot_pos.y,"hp":1,
-				"items":{"water":rng.randi_range(0,2),"iron":rng.randi_range(0,3),"berries":rng.randi_range(0,3),"wood":rng.randi_range(1,4)}})
+				"items":{"water":rng.randi_range(0,2),"iron":rng.randi_range(0,3),"berries":rng.randi_range(0,3),"wood":rng.randi_range(1,4),"pistol":1 if rng.randf()<0.24 else 0,"ammo":rng.randi_range(0,8)}})
 	zombie_root = Node3D.new()
 	zombie_root.name = "Zombies"
 	add_child(zombie_root)

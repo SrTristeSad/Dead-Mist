@@ -6,6 +6,14 @@ const Building = preload("res://scripts/building.gd")
 const Farm = preload("res://scripts/farm.gd")
 const Herd = preload("res://scripts/husbandry.gd")
 const Animal = preload("res://scripts/animal.gd")
+const Equipment = preload("res://scripts/equipment.gd")
+const Inventory = preload("res://scripts/inventory.gd")
+var equipped = "hands"
+var wear: Dictionary = {}
+var loaded = 0
+var reload_left = 0.0
+var gather_time = 0.0
+var inventory_panel: PanelContainer
 var herd: Array = []
 var herd_timer = 0.0
 var cooking_selection = 0
@@ -33,7 +41,7 @@ var elapsed = 0.0
 var health = 100.0
 var hunger = 100.0
 var thirst = 100.0
-var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0}
+var bag = {"wood":0,"stone":0,"iron":0,"seeds":3,"berries":3,"water":3,"axe":0,"pickaxe":0,"spear":0,"carrot_seed":2,"carrot":0,"potato":2,"cooked_potato":0,"raw_meat":0,"cooked_meat":0,"egg":0,"cooked_egg":0,"pistol":0,"ammo":0}
 var hud_status: Label
 var hud_inventory: Label
 var hud_hint: Label
@@ -51,10 +59,14 @@ func _ready() -> void:
 	_setup_input()
 	if not testing:
 		_load_game()
+	wear = Equipment.restore_wear(bag,wear)
+	if not Equipment.available(equipped,bag):
+		equipped = "hands"
 	_setup_environment()
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
+	player.set_equipment(equipped)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
@@ -73,7 +85,8 @@ func _setup_input() -> void:
 		"build_mode":[KEY_B],"build_next":[KEY_N],"build_rotate":[KEY_V],"build_place":[KEY_C],"door":[KEY_T],
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
-		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I]
+		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -144,6 +157,21 @@ func _process(delta: float) -> void:
 		return
 	elapsed += delta
 	attack_time = maxf(0.0,attack_time-delta)
+	gather_time = maxf(0.0,gather_time-delta)
+	if reload_left>0.0:
+		reload_left = maxf(0.0,reload_left-delta)
+		if reload_left<=0.0 and equipped=="pistol":
+			var amount = Equipment.reload_amount(loaded,int(bag["ammo"]))
+			loaded += amount
+			_add_item("ammo",-amount)
+			_notice("Recarga concluída.")
+			save_game()
+	if Input.is_action_just_pressed("equip_next"):
+		next_equipment()
+	if Input.is_action_just_pressed("reload"):
+		reload_weapon()
+	if Input.is_action_just_pressed("inventory"):
+		toggle_inventory()
 	message_time = maxf(0.0,message_time-delta)
 	if message_time <= 0.0:
 		hud_message.text = ""
@@ -257,6 +285,8 @@ func _add_item(kind: String, amount: int) -> void:
 	bag[kind] = int(bag.get(kind,0))+amount
 
 func gather() -> void:
+	if gather_time>0.0 or attack_time>0.0 or reload_left>0.0:
+		return
 	var obj = _nearest("resources",3.0)
 	if obj == null:
 		_notice("Nenhum recurso ao alcance.")
@@ -269,16 +299,25 @@ func gather() -> void:
 	if (kind=="tree" or kind in Farm.CROPS) and obj.stage<3:
 		_notice("Ainda está crescendo.")
 		return
+	gather_time = 0.40
 	if kind in ["tree","stone","iron"]:
 		var power = 1
-		if kind=="tree" and int(bag["axe"])>0:
+		var tool = "axe" if kind=="tree" else "pickaxe"
+		if Equipment.available(tool,bag):
+			equip_item(tool)
 			power = 2
-		elif kind in ["stone","iron"] and int(bag["pickaxe"])>0:
-			power = 2
+		else:
+			equip_item("hands")
+		player.perform_action("swing",obj.global_position,0.32)
+		if equipped==tool:
+			_wear_tool(tool)
 		obj.record["hp"] = int(obj.record.get("hp",2))-power
 		if int(obj.record["hp"])>0:
-			_notice("Coletando... faltam %d golpes." % int(obj.record["hp"]))
+			_notice("Coletando... faltam %d pontos." % int(obj.record["hp"]))
+			save_game()
 			return
+	else:
+		player.perform_action("gather",obj.global_position,0.28)
 	if kind == "tree":
 		_add_item("wood",4)
 		_add_item("seeds",1)
@@ -289,8 +328,12 @@ func gather() -> void:
 		for item in items:
 			var amount = int(items[item])
 			if amount>0 and bag.has(item):
+				if item=="pistol":
+					if int(bag["pistol"])>0:
+						continue
+					amount = 1
 				_add_item(item,amount)
-				details.append("%d %s" % [amount,Farm.NAMES.get(item,item)])
+				details.append("%d %s" % [amount,Equipment.NAMES.get(item,Farm.NAMES.get(item,item))])
 		_notice("Saque: "+", ".join(details))
 	elif kind=="carrot":
 		_add_item("carrot",3)
@@ -312,22 +355,91 @@ func gather() -> void:
 	if in_base:
 		save_game()
 
+func equip_item(item: String) -> void:
+	if not Equipment.available(item,bag):
+		_notice("Equipamento indisponível.")
+		return
+	if equipped!=item:
+		reload_left = 0.0
+		equipped = item
+		player.set_equipment(item)
+
+func next_equipment() -> void:
+	equip_item(Equipment.next_item(equipped,bag))
+	_notice("Equipado: "+Equipment.NAMES[equipped])
+
+func _wear_tool(item: String) -> void:
+	if Equipment.use_tool(item,bag,wear):
+		equip_item("hands")
+		_notice(Equipment.NAMES[item]+" quebrou.")
+
+func reload_weapon() -> void:
+	if equipped!="pistol" or reload_left>0.0 or attack_time>0.0 or gather_time>0.0:
+		return
+	if Equipment.reload_amount(loaded,int(bag["ammo"]))<=0:
+		_notice("Sem munição reserva ou carregador cheio.")
+		return
+	reload_left = 1.4
+	_notice("Recarregando...")
+
+func toggle_inventory() -> void:
+	inventory_panel.visible = not inventory_panel.visible
+	if inventory_panel.visible:
+		inventory_panel.refresh(bag,wear,equipped,loaded)
+
+func _target_clear(obj: Node3D) -> bool:
+	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.9,obj.global_position+Vector3.UP*(0.45 if obj.is_in_group("animals") else 1.0),1)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func _combat_target(reach: float) -> Node3D:
+	var best: Node3D = null
+	var limit = reach
+	for group in ["zombies","animals"]:
+		for obj in get_tree().get_nodes_in_group(group):
+			if group=="animals" and obj.domestic:
+				continue
+			var distance = player.global_position.distance_to(obj.global_position)
+			if distance<limit and _target_clear(obj):
+				limit = distance
+				best = obj
+		if best!=null:
+			return best
+	return null
+
 func attack() -> void:
-	if attack_time > 0.0:
+	if attack_time>0.0 or gather_time>0.0 or reload_left>0.0:
 		return
-	attack_time = 0.45
-	var enemy = _nearest("zombies",2.4)
-	if enemy == null:
-		_hunt()
+	var item = equipped
+	var ranged = item=="pistol"
+	if ranged and loaded<=0:
+		_notice("Sem munição na arma. Y recarrega.")
 		return
-	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP,enemy.global_position+Vector3.UP,1)
-	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
-		_notice("Há um obstáculo entre você e o zumbi.")
+	var enemy = _combat_target(Equipment.reach(item))
+	var aim = player.position+Vector3.FORWARD.rotated(Vector3.UP,player.visual.rotation.y)*2.0
+	if enemy!=null:
+		aim = enemy.global_position
+	if ranged:
+		if enemy==null:
+			_notice("Nenhum alvo visível ao alcance.")
+			return
+		loaded -= 1
+	attack_time = Equipment.cooldown(item)
+	player.perform_action("shoot" if ranged else ("thrust" if item=="spear" else "swing"),aim,0.30 if ranged else 0.38)
+	if enemy==null:
+		_notice("Nenhum alvo ao alcance.")
 		return
-	if enemy.hit(2 if int(bag["spear"])>0 else 1):
-		_notice("Zumbi eliminado.")
+	var is_animal = enemy.is_in_group("animals")
+	var killed = enemy.hit(Equipment.damage(item))
+	if is_animal:
+		if killed:
+			_add_item("raw_meat",1 if enemy.record.kind=="chicken" else 2)
+			_notice("Caça coletada. Asse a carne.")
+		else:
+			_notice("Animal atingido.")
 	else:
-		_notice("Golpe acertou o zumbi.")
+		_notice("Zumbi eliminado." if killed else "Golpe acertou o zumbi.")
+	_wear_tool(item)
+	save_game()
 
 func _spawn_wildlife() -> void:
 	var count = zone.rng.randi_range(0,9)
@@ -414,18 +526,6 @@ func _near_animal(distance: float, domestic_only: bool = false, wild_only: bool 
 func _animal_reachable(animal: Node3D) -> bool:
 	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.65,animal.global_position+Vector3.UP*0.45,1)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
-
-func _hunt() -> void:
-	var animal = _near_animal(2.4,false,true)
-	if animal==null or not _animal_reachable(animal):
-		_notice("Nenhum inimigo ou animal silvestre ao alcance.")
-		return
-	if animal.hit(2 if int(bag["spear"])>0 else 1):
-		_add_item("raw_meat",1 if animal.record.kind=="chicken" else 2)
-		_notice("Caça coletada. Asse a carne antes de comer.")
-		save_game()
-	else:
-		_notice("Animal atingido.")
 
 func animal_action() -> void:
 	var animal = _near_animal(2.8)
@@ -656,7 +756,9 @@ func craft(tool: String) -> void:
 	for item in cost:
 		_add_item(item,-int(cost[item]))
 	_add_item(tool,1)
-	_notice(TOOL_NAMES[tool]+" fabricado.")
+	wear[tool] = Equipment.DURABILITY[tool]
+	equip_item(tool)
+	_notice(TOOL_NAMES[tool]+" fabricado e equipado.")
 	save_game()
 
 func toggle_build() -> void:
@@ -697,7 +799,7 @@ func save_game() -> void:
 		base_records = zone.records.duplicate(true)
 	if in_base and is_instance_valid(building):
 		structures = building.records.duplicate(true)
-	var payload = {"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
+	var payload = {"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -729,6 +831,11 @@ func _load_game() -> void:
 	if stored is Dictionary:
 		for key in bag.keys():
 			bag[key] = maxi(0,int(stored.get(key,bag[key])))
+	var saved_wear = data.get("wear",{})
+	if saved_wear is Dictionary:
+		wear = saved_wear
+	equipped = str(data.get("equipment","hands"))
+	loaded = clampi(int(data.get("loaded",0)),0,Equipment.MAGAZINE) if int(bag["pistol"])>0 else 0
 	health = clampf(float(data.get("health",100)),1.0,100.0)
 	hunger = clampf(float(data.get("hunger",100)),0.0,100.0)
 	thirst = clampf(float(data.get("thirst",100)),0.0,100.0)
@@ -790,7 +897,7 @@ func _make_hud() -> void:
 	var info = VBoxContainer.new()
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.5"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.6"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
@@ -852,11 +959,29 @@ func _make_hud() -> void:
 	_button(farm_buttons,"M • Capturar / alimentar",animal_action)
 	_button(farm_buttons,"O • Ovos",collect_eggs)
 	_button(farm_buttons,"I • Receita",next_cooking)
+	_button(farm_buttons,"Z • Equipar",next_equipment)
+	_button(farm_buttons,"Y • Recarregar",reload_weapon)
+	_button(farm_buttons,"TAB • Mochila",toggle_inventory)
+	inventory_panel = Inventory.new()
+	root.add_child(inventory_panel)
+	inventory_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	inventory_panel.offset_left = -410
+	inventory_panel.offset_right = -20
+	inventory_panel.offset_top = 16
+	inventory_panel.setup(equip_item,toggle_inventory)
 
 func _update_hud() -> void:
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
-	hud_tools.text = "Ferramentas: Machado %d | Picareta %d | Lança %d" % [bag["axe"],bag["pickaxe"],bag["spear"]]
+	hud_tools.text = "Equipado: "+Equipment.NAMES[equipped]
+	if equipped in Equipment.DURABILITY:
+		hud_tools.text += " | Durabilidade: %d/%d" % [int(wear.get(equipped,0)),Equipment.DURABILITY[equipped]]
+	elif equipped=="pistol":
+		hud_tools.text += " | Munição %d/%d + %d" % [loaded,Equipment.MAGAZINE,bag["ammo"]]
+		if reload_left>0.0:
+			hud_tools.text += " | Recarregando"
+	if inventory_panel.visible:
+		inventory_panel.refresh(bag,wear,equipped,loaded)
 	hud_food.text = "Cenouras %d | Sementes %d | Batatas %d | Assadas %d | Cultivo: %s" % [bag["carrot"],bag["carrot_seed"],bag["potato"],bag["cooked_potato"],Farm.NAMES[Farm.CROPS[crop_selection]]]
 	hud_animals.text = "Criação %d/%d | Carne %d/%d | Ovos %d/%d" % [herd.size(),Herd.LIMIT,bag["raw_meat"],bag["cooked_meat"],bag["egg"],bag["cooked_egg"]]
 	var nearby = _near_animal(3.0)

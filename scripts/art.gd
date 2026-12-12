@@ -67,4 +67,27 @@ static func animate(limbs: Dictionary, phase: float, moving: bool, infected: boo
 	for side in [-1,1]:
 		var swing = sin(phase) * side * 0.62 if moving else 0.0
 		limbs["leg_"+str(side)].rotation.x = swing
-		limbs["arm_"+str(side)].rotation.x = -1.18 + swing*0.2 if infected else -swing*0.8
+		limbs["arm_"+str(side)].rotation.x = 1.18 + swing*0.2 if infected else -swing*0.8
+
+static func equipment(parent: Node3D,item: String) -> void:
+	var wood = Color("#806449")
+	var metal = Color("#687478")
+	var dark = Color("#3d4547")
+	if item=="axe":
+		cylinder(parent,0.045,0.048,0.72,wood,Vector3(0,-0.21,0))
+		box(parent,Vector3(0.09,0.24,0.32),metal,Vector3(0,-0.57,-0.12))
+		box(parent,Vector3(0.065,0.27,0.06),metal.lightened(0.25),Vector3(0,-0.57,-0.29))
+	elif item=="pickaxe":
+		cylinder(parent,0.047,0.05,0.83,wood,Vector3(0,-0.24,0))
+		box(parent,Vector3(0.10,0.10,0.60),metal,Vector3(0,-0.62,0))
+		for side in [-1,1]:
+			var tip = cylinder(parent,0.06,0.0,0.24,metal,Vector3(0,-0.63,side*0.36))
+			tip.rotation.x = side*PI/2.0
+	elif item=="spear":
+		cylinder(parent,0.035,0.035,1.36,wood,Vector3(0,-0.29,0))
+		var tip = cylinder(parent,0.07,0.0,0.30,metal.lightened(0.15),Vector3(0,-1.10,0))
+		tip.rotation.z = PI
+	elif item=="pistol":
+		box(parent,Vector3(0.16,0.18,0.17),dark,Vector3(0,0,0.06))
+		box(parent,Vector3(0.14,0.34,0.13),metal.darkened(0.2),Vector3(0,-0.17,-0.05))
+		box(parent,Vector3(0.15,0.34,0.065),dark,Vector3(0,-0.17,-0.13))

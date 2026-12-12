@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.5
+## Protótipo 0.6
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -58,3 +58,8 @@ Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.go
 - B/N/V/C: cerca (2 madeira) e portão (3 madeira + 1 ferro), sem piso obrigatório. T alterna portas e portões; estruturas bloqueiam movimento de jogadores, animais e zumbis. A posição da porteira aberta é conservada. Ainda não há atribuição de animais a um cercado; eles mantêm a área de pastagem anterior.
 - Regiões externas podem ter até quatro casas/galpões abandonados, com dois interiores, paredes, janelas, portas abertas e uma caixa de saque por estrutura. O centro continua livre. Recursos comuns e spawns não se sobrepõem às ruínas. E recolhe saques e recursos se houver acesso livre. Não há teto fechado para preservar a visão isométrica.
 - Zumbis detectam o jogador por linha de visão, lembram a última posição por cinco segundos e tentam desviar de obstáculos com sondas e direção de contorno persistente. Não é navegação global por navmesh, e labirintos podem travá-los. Ataques a construções e animais ainda não implementados. Arte provisória.
+
+## Equipamentos e inventário (0.6)
+- Z alterna equipamentos disponíveis; TAB abre/fecha a mochila com quantidades e seleção de equipamento. 1/2/3 fabricam e equipam ferramentas; E seleciona automaticamente o machado/picareta apropriado para coleta. F usa o item equipado. Modelos originais provisórios na mão e animações de golpe, coleta e disparo.
+- Machado/picareta têm 40 usos; lança 35. Gastam durabilidade em impactos e quebram, podendo ser fabricados novamente. Salvamentos anteriores recebem durabilidade inicial. Mãos continuam permitindo coleta básica.
+- Caixas de saque podem conter uma pistola fictícia e munição. Y inicia recarga de 1,4 s, cancelada se trocar de equipamento; F seleciona o zumbi visível mais próximo, ou animal silvestre, dentro do alcance. A arma não dispara sem alvo visível. Munição e estado de equipamento persistem. Sem recarga automática, sons, projéteis visuais, mira manual, dano localizado ou animações profissionais. O inventário não pausa o jogo e ainda não tem limite de mochila. Valores de balanceamento provisórios.
