@@ -3,11 +3,11 @@ extends Node3D
 const Art = preload("res://scripts/art.gd")
 const CELL = 3.0
 const Farm = preload("res://scripts/farm.gd")
-const TYPES = ["floor","wall","door","campfire","chest","fence","gate"]
+const TYPES = ["floor","wall","door","campfire","chest","fence","gate","torch"]
 const EDGES = ["wall","door","fence","gate"]
-const STATIONS = ["campfire","chest"]
-const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão"}
-const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1}}
+const STATIONS = ["campfire","chest","torch"]
+const NAMES = {"floor":"Piso","wall":"Parede","door":"Porta","campfire":"Fogueira","chest":"Baú","fence":"Cerca","gate":"Portão","torch":"Tocha"}
+const COSTS = {"floor":{"wood":3},"wall":{"wood":4},"door":{"wood":5,"iron":1},"campfire":{"wood":3,"stone":5},"chest":{"wood":6,"iron":1},"fence":{"wood":2},"gate":{"wood":3,"iron":1},"torch":{"wood":2,"stone":1}}
 var records: Array = []
 var nodes: Dictionary = {}
 var preview: Node3D
@@ -103,6 +103,8 @@ func update_preview(player: Node3D,resources: Array,enemies: Array,bag: Dictiona
 	var size = Vector3(2.95,0.13,2.95) if candidate.kind=="floor" else Vector3(2.95,2.4,0.18)
 	if candidate.kind in STATIONS:
 		size = Vector3(1.35,0.85,1.15)
+	if candidate.kind=="torch":
+		size = Vector3(0.42,1.85,0.42)
 	if candidate.kind in ["fence","gate"]:
 		size = Vector3(2.95,1.2,0.18)
 	var color = Color("#6bbd8a") if allowed else Color("#d25f53")
@@ -142,6 +144,9 @@ func _spawn(r: Dictionary) -> void:
 	add_child(node)
 	nodes[key_of(r)] = node
 	var wood = Color("#786044")
+	if r.kind=="torch":
+		_spawn_torch(node,wood)
+		return
 	if r.kind in ["fence","gate"]:
 		for side in [-1,1]:
 			Art.box(node,Vector3(0.18,1.35,0.22),wood.darkened(0.12),Vector3(side*1.40,0.675,0))
@@ -260,11 +265,39 @@ func nearest_station(player: Node3D,kind: String) -> Dictionary:
 
 func update_stations(now: float) -> void:
 	for record in records:
-		if record.kind!="campfire":
+		if not record.kind in ["campfire","torch"]:
 			continue
 		var node = nodes.get(key_of(record))
 		if is_instance_valid(node):
 			var flame = node.get_node_or_null("Flame")
 			if is_instance_valid(flame):
-				flame.visible = bool(record.get("cooking",false)) and now<float(record.get("ready_at",0.0))
-				flame.scale.y = 1.0+sin(now*9.0)*0.13
+				flame.visible = record.kind=="torch" or (bool(record.get("cooking",false)) and now<float(record.get("ready_at",0.0)))
+				flame.scale.y = 1.0+sin(now*9.0+float(record.x)*1.7)*0.13
+				if record.kind=="torch":
+					var light = flame.get_node_or_null("TorchLight")
+					if light!=null:
+						light.light_energy = 1.65+sin(now*11.0+float(record.z))*0.14
+
+func _spawn_torch(node: Node3D,wood: Color) -> void:
+	Art.cylinder(node,0.12,0.10,1.48,wood,Vector3(0,0.74,0))
+	Art.cylinder(node,0.32,0.23,0.14,Color("#777770"),Vector3(0,0.07,0))
+	Art.cylinder(node,0.17,0.23,0.24,Color("#484541"),Vector3(0,1.45,0))
+	var flame = Node3D.new()
+	flame.name = "Flame"
+	flame.position.y = 1.60
+	node.add_child(flame)
+	var outer = Art.cylinder(flame,0.17,0.0,0.45,Color("#e87b33"),Vector3(0,0.20,0))
+	var inner = Art.cylinder(flame,0.10,0.0,0.32,Color("#ffd279"),Vector3(0,0.17,0))
+	for mesh in [outer,inner]:
+		var material = mesh.material_override as StandardMaterial3D
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var light = OmniLight3D.new()
+	light.name = "TorchLight"
+	light.position.y = 0.20
+	light.light_color = Color("#ffb06a")
+	light.light_energy = 1.7
+	light.omni_range = 7.0
+	light.omni_attenuation = 1.4
+	flame.add_child(light)
+	_solid(node,Vector3(0.30,1.5,0.30),Vector3(0,0.75,0))

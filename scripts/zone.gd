@@ -6,6 +6,8 @@ const Zombie = preload("res://scripts/zombie.gd")
 const Ruin = preload("res://scripts/ruin.gd")
 const Terrain = preload("res://scripts/terrain.gd")
 var terrain: Node3D
+var fog_layers: Array[ShaderMaterial] = []
+var forest_noise = FastNoiseLite.new()
 var ruins: Array = []
 var spawn_exclusions: Array = []
 const FOG = preload("res://scripts/fog.gdshader")
@@ -20,6 +22,9 @@ var zombie_root: Node3D
 func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 	is_base = base
 	rng.seed = seed_value
+	forest_noise.seed = seed_value ^ 25193
+	forest_noise.frequency = 0.09
+	forest_noise.fractal_octaves = 2
 	var ground_color = Color("#68785a")
 	var profiles = ["Bosque","Vale seco","Mata fechada","Campo abandonado","Bairro abandonado","Floresta morta","Região rochosa"]
 	profile = "Abrigo" if base else profiles[rng.randi_range(0,profiles.size()-1)]
@@ -63,7 +68,7 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 			counts = {"tree":24,"stone":10,"iron":3,"berries":6,"water":2,"carrot":3,"potato":3}
 		for kind in counts:
 			for i in range(int(counts[kind])):
-				var p = _free_point(6.5,32.0)
+				var p = _free_point(6.5,32.0,str(kind))
 				if p != Vector2.ZERO:
 					var record = {"kind":kind,"x":p.x,"z":p.y,"hp":3 if kind=="tree" else 2}
 					if kind=="tree" and profile=="Floresta morta":
@@ -100,12 +105,19 @@ func _generate_ruins() -> void:
 			add_child(house)
 			break
 
-func _free_point(minimum: float, maximum: float) -> Vector2:
+func _free_point(minimum: float, maximum: float,kind: String = "") -> Vector2:
 	for attempt in range(35):
 		var angle = rng.randf()*TAU
 		var distance = sqrt(rng.randf_range(minimum*minimum,maximum*maximum))
 		var p = Vector2(cos(angle),sin(angle))*distance
 		var free = true
+		if not is_base and kind=="tree" and attempt<26:
+			var cover = forest_noise.get_noise_2d(p.x,p.y)
+			if cover < (-0.16 if profile=="Mata fechada" else 0.04):
+				continue
+			var axis = Vector2(cos(terrain.path_angle),sin(terrain.path_angle))
+			if absf(p.cross(axis)-sin(p.dot(axis)*0.12)*2.2)<2.2:
+				continue
 		for ruin in ruins:
 			if p.distance_to(Vector2(float(ruin.x),float(ruin.z)))<Ruin.RADIUS:
 				free = false
@@ -159,21 +171,33 @@ func height_at(x: float,z: float) -> float:
 	return terrain.ground_height(Vector2(x,z)) if is_instance_valid(terrain) else 0.0
 
 func _fog() -> void:
-	var mat = ShaderMaterial.new()
-	mat.shader = FOG
-	mat.set_shader_parameter("radius",RADIUS)
-	for level in [0.12,0.7,1.5,2.7]:
+	var levels = [0.22,1.15,2.6,4.6,6.5]
+	var densities = [0.48,0.52,0.55,0.58,0.40]
+	for i in range(levels.size()):
+		var mat = ShaderMaterial.new()
+		mat.shader = FOG
+		mat.set_shader_parameter("radius",RADIUS)
+		mat.set_shader_parameter("layer_phase",float(i)*6.79)
+		mat.set_shader_parameter("layer_density",densities[i])
+		fog_layers.append(mat)
 		var fog = MeshInstance3D.new()
 		var plane = PlaneMesh.new()
 		plane.size = Vector2(92,92)
 		fog.mesh = plane
 		fog.material_override = mat
-		fog.position.y = level
+		fog.position.y = levels[i]
 		fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(fog)
 
+func update_fog(color: Color,light: float) -> void:
+	for mat in fog_layers:
+		mat.set_shader_parameter("fog_color",color)
+		mat.set_shader_parameter("thickness",lerpf(10.8,8.0,light))
+
 func _decor(color: Color) -> void:
-	var amount = 110 if profile=="Mata fechada" else (30 if profile in ["Vale seco","Floresta morta","Região rochosa"] else 65)
+	var amount = 175 if profile=="Mata fechada" else (45 if profile in ["Vale seco","Floresta morta","Região rochosa"] else 100)
+	var transforms: Array[Transform3D] = []
+	var colors: Array[Color] = []
 	for i in range(amount):
 		var angle = rng.randf()*TAU
 		var p = Vector2(cos(angle),sin(angle))*sqrt(rng.randf())*32.0
@@ -186,8 +210,36 @@ func _decor(color: Color) -> void:
 				break
 		if blocked:
 			continue
+		var axis = Vector2(cos(terrain.path_angle),sin(terrain.path_angle))
+		if absf(p.cross(axis)-sin(p.dot(axis)*0.12)*2.2)<1.9:
+			continue
 		for j in range(3):
 			var x = p.x+j*0.14
 			var h = height_at(x,p.y)
-			var blade = Art.cylinder(self,0.065,0.0,rng.randf_range(0.16,0.36),color.lightened(0.12),Vector3(x,h+0.09,p.y))
-			blade.rotation.z = rng.randf_range(-0.3,0.3)
+			var size = rng.randf_range(0.65,1.35)
+			var basis = Basis(Vector3.FORWARD,rng.randf_range(-0.3,0.3)).scaled(Vector3(size,size,size))
+			transforms.append(Transform3D(basis,Vector3(x,h+0.12*size,p.y)))
+			colors.append(color.lightened(rng.randf_range(0.04,0.24)))
+	if transforms.is_empty():
+		return
+	var mesh = CylinderMesh.new()
+	mesh.bottom_radius = 0.05
+	mesh.top_radius = 0.0
+	mesh.height = 0.24
+	mesh.radial_segments = 4
+	var material = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
+	var instances = MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.use_colors = true
+	instances.mesh = mesh
+	instances.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		instances.set_instance_transform(i,transforms[i])
+		instances.set_instance_color(i,colors[i])
+	var grass = MultiMeshInstance3D.new()
+	grass.multimesh = instances
+	grass.material_override = material
+	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(grass)

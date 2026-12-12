@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.9
+## Protótipo 0.10
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -74,3 +74,9 @@ Execute INSTALAR_POLYGON.bat e selecione a pasta onde estão os ZIPs originais. 
 ## Terreno e vegetação (0.9)
 - Malha contínua triangulada, colisão correspondente e altura interpolada para posicionar recursos, zumbis e animais. Base plana para preservar construções antigas; expedições com relevo, trilhas, centro plano, transição suave para a névoa e áreas niveladas em torno das casas. Floresta morta e região rochosa adicionadas. A abundância continua variável.
 - Com Starter instalado, uma das cinco peças de terreno POLYGON pode ser inserida em uma área livre da expedição, com o colisor original; a altura é amostrada a partir das faces da malha de colisão. Montanhas POLYGON no horizonte, árvores com variação de altura e árvores mortas nas regiões apropriadas. Sem assets, a malha procedural permanece funcional. A instalação corrige o caminho res://assets/Synty para res://Assets/Synty nos recursos de texto. Reexecute INSTALAR_POLYGON.bat mesmo se já instalou o pacote. O repositório continua sem os assets originais. A geração e o aspecto visual com os assets locais precisam de teste no Godot 4.6.2.
+
+## Atmosfera, florestas e iluminação (0.10)
+- Relógio global, um dia completo a cada 12 minutos reais, início às 08:00. Amanhecer, dia, entardecer e noite com transição de luz, cor ambiente, sombras solares e luz lunar. O relógio usa o tempo de jogo já salvo e não reinicia ao atravessar a névoa; não avança com o jogo fechado. A noite ainda permite ver o entorno. Não altera dano ou quantidade de zumbis.
+- Névoa com cinco camadas, movimento em duas escalas, opacidade mais forte na borda e cor/largura que acompanham a iluminação. A transição de regiões continua no raio de 36. Não é névoa volumétrica; GL Compatibility permanece.
+- Árvores de expedições são distribuídas em agrupamentos por ruído, com clareiras e trilhas mais livres. A geração tem fallback para não exigir que toda árvore esteja em um agrupamento. Grama renderizada por MultiMesh, reduzindo objetos e chamadas de desenho. A base e os recursos salvos continuam preservados.
+- Tocha de base: selecione no modo construção (B/N/C), custo 2 madeira e 1 pedra; luz quente e chama pulsante, permanece acesa sem combustível nesta versão. Não se trata de tocha portátil. O relógio e valores de iluminação são provisórios. Teste visual com POLYGON instalado ainda necessário.

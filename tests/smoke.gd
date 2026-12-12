@@ -210,6 +210,35 @@ func _run() -> void:
 	# Terrain sample agrees across same-seed regions and keeps base center flat.
 	if absf(game.zone.height_at(0,0))>0.01 or absf(game.zone.height_at(18,9))>0.01:
 		failures.append("Flat permanent base")
+	# World clock, day/night lighting and new light construction.
+	var Atmos = load("res://scripts/atmosphere.gd")
+	if absf(Atmos.hour_at(0.0)-8.0)>0.01 or absf(Atmos.hour_at(720.0)-8.0)>0.01 or Atmos.day_at(720.0)!=2:
+		failures.append("World clock")
+	if Atmos.light_at(12.0)<0.99 or Atmos.light_at(0.0)>0.01:
+		failures.append("Day/night lighting")
+	game.zone.records.clear()
+	game.bag["wood"] = 30
+	game.bag["stone"] = 10
+	game.player.position = Vector3(-18,0.1,5.9)
+	game.player.visual.rotation.y = PI
+	game.building.selection = 7
+	if not game.building.place(game.player,[],[],game.bag):
+		failures.append("Torch placement")
+	else:
+		var torch = game.building.records.back()
+		var torch_node = game.building.nodes[game.building.key_of(torch)]
+		if torch_node.get_node_or_null("Flame/TorchLight")==null or game.bag.wood!=28 or game.bag.stone!=9:
+			failures.append("Torch light/cost")
+		game._enter_zone(false)
+		game._enter_zone(true)
+		var found_torch = false
+		for record in game.building.records:
+			if record.kind=="torch":
+				found_torch = true
+		if not found_torch:
+			failures.append("Torch persistence")
+	if game.zone.fog_layers.size()!=5:
+		failures.append("Layered fog")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

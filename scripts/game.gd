@@ -8,6 +8,10 @@ const Herd = preload("res://scripts/husbandry.gd")
 const Animal = preload("res://scripts/animal.gd")
 const Equipment = preload("res://scripts/equipment.gd")
 const Inventory = preload("res://scripts/inventory.gd")
+const Atmosphere = preload("res://scripts/atmosphere.gd")
+var atmosphere: Node3D
+var lighting_timer = 0.0
+var hud_clock: Label
 var equipped = "hands"
 var wear: Dictionary = {}
 var loaded = 0
@@ -99,21 +103,9 @@ func _setup_input() -> void:
 				InputMap.action_add_event(action,event)
 
 func _setup_environment() -> void:
-	var world = WorldEnvironment.new()
-	var env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#82918d")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#d1ddce")
-	env.ambient_light_energy = 0.65
-	world.environment = env
-	add_child(world)
-	var sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48,-32,0)
-	sun.light_color = Color("#fff1d4")
-	sun.light_energy = 1.2
-	sun.shadow_enabled = true
-	add_child(sun)
+	atmosphere = Atmosphere.new()
+	add_child(atmosphere)
+	atmosphere.update_clock(elapsed)
 
 func _enter_zone(base: bool) -> void:
 	if is_instance_valid(zone):
@@ -131,6 +123,7 @@ func _enter_zone(base: bool) -> void:
 	add_child(zone)
 	var seed_value = base_seed if base else rng.randi_range(1,2147483646)
 	zone.generate(seed_value,base,base_records if base else null)
+	zone.update_fog(atmosphere.fog_color,atmosphere.daylight)
 	player.position = Vector3(0,zone.height_at(0,0)+0.1,0)
 	player.reset_motion()
 	if base:
@@ -158,6 +151,11 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(zone):
 		return
 	elapsed += delta
+	lighting_timer += delta
+	if lighting_timer>=0.1:
+		lighting_timer = 0.0
+		atmosphere.update_clock(elapsed)
+		zone.update_fog(atmosphere.fog_color,atmosphere.daylight)
 	attack_time = maxf(0.0,attack_time-delta)
 	gather_time = maxf(0.0,gather_time-delta)
 	if reload_left>0.0:
@@ -950,7 +948,8 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.9"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.10"
+	hud_clock = _label(info,16)
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
@@ -1028,6 +1027,7 @@ func _make_hud() -> void:
 	inventory_panel.setup(equip_item,toggle_inventory)
 
 func _update_hud() -> void:
+	hud_clock.text = Atmosphere.clock_text(elapsed)
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
 	hud_tools.text = "Equipado: "+Equipment.NAMES[equipped]
