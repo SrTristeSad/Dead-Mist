@@ -189,10 +189,10 @@ func _fog() -> void:
 		fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(fog)
 
-func update_fog(color: Color,light: float) -> void:
+func update_fog(color: Color,light: float,rain: float = 0.0) -> void:
 	for mat in fog_layers:
 		mat.set_shader_parameter("fog_color",color)
-		mat.set_shader_parameter("thickness",lerpf(10.8,8.0,light))
+		mat.set_shader_parameter("thickness",lerpf(10.8,8.0,light)+rain*2.0)
 
 func _decor(color: Color) -> void:
 	var amount = 175 if profile=="Mata fechada" else (45 if profile in ["Vale seco","Floresta morta","Região rochosa"] else 100)

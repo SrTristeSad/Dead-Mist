@@ -47,7 +47,7 @@ func _ready() -> void:
 	add_child(moon)
 	update_clock(0.0)
 
-func update_clock(elapsed: float) -> void:
+func update_clock(elapsed: float,overcast: float = 0.0,rain: float = 0.0) -> void:
 	var hour = hour_at(elapsed)
 	var elevation = sin((hour-6.0)*TAU/24.0)
 	daylight = light_at(hour)
@@ -55,13 +55,15 @@ func update_clock(elapsed: float) -> void:
 	var pitch = -maxf(8.0,asin(clampf(elevation,-1.0,1.0))*180.0/PI)
 	sun.rotation_degrees = Vector3(pitch,-60.0+(hour-6.0)*12.0,0)
 	sun.light_color = Color("#fff0d4").lerp(Color("#f3a16c"),twilight*0.85)
-	sun.light_energy = 1.18*daylight
+	sun.light_energy = 1.18*daylight*lerpf(1.0,0.42,overcast)
 	sun.visible = daylight>0.015
 	moon.rotation_degrees = Vector3(-42.0,110.0,0)
 	moon.light_energy = 0.19*(1.0-daylight)
 	moon.visible = daylight<0.99
 	environment.background_color = Color("#293646").lerp(Color("#86958f"),daylight)
 	environment.ambient_light_color = Color("#9aafcc").lerp(Color("#d1ddce"),daylight)
-	environment.ambient_light_energy = lerpf(0.23,0.70,daylight)
+	environment.ambient_light_energy = lerpf(0.23,0.70,daylight)*lerpf(1.0,0.84,rain)
+	environment.background_color = environment.background_color.lerp(Color("#66717a"),overcast*daylight*0.56)
 	fog_color = Color("#465368").lerp(Color("#b0bab0"),daylight)
 	fog_color = fog_color.lerp(Color("#c0a08a"),twilight*0.30)
+	fog_color = fog_color.lerp(Color("#727d86"),rain*0.44)

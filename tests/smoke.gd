@@ -210,6 +210,20 @@ func _run() -> void:
 	# Terrain sample agrees across same-seed regions and keeps base center flat.
 	if absf(game.zone.height_at(0,0))>0.01 or absf(game.zone.height_at(18,9))>0.01:
 		failures.append("Flat permanent base")
+	# Deterministic global weather and smooth transitions.
+	var WeatherScript = load("res://scripts/weather.gd")
+	var initial_weather = WeatherScript.sample(123,0.0)
+	if initial_weather.state!=0 or initial_weather.rain!=0.0:
+		failures.append("Initial clear weather")
+	if WeatherScript.sample(123,250.0)!=WeatherScript.sample(123,250.0):
+		failures.append("Weather determinism")
+	for slot in range(1,20):
+		var before = WeatherScript.sample(123,slot*100.0-0.001)
+		var after = WeatherScript.sample(123,slot*100.0)
+		if absf(before.rain-after.rain)>0.01 or absf(before.cover-after.cover)>0.01:
+			failures.append("Weather transition discontinuity")
+	if game.weather.region!=game.zone:
+		failures.append("Weather bound to region")
 	# World clock, day/night lighting and new light construction.
 	var Atmos = load("res://scripts/atmosphere.gd")
 	if absf(Atmos.hour_at(0.0)-8.0)>0.01 or absf(Atmos.hour_at(720.0)-8.0)>0.01 or Atmos.day_at(720.0)!=2:

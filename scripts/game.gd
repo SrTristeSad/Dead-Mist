@@ -9,6 +9,8 @@ const Animal = preload("res://scripts/animal.gd")
 const Equipment = preload("res://scripts/equipment.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Atmosphere = preload("res://scripts/atmosphere.gd")
+const Weather = preload("res://scripts/weather.gd")
+var weather: Node3D
 var atmosphere: Node3D
 var lighting_timer = 0.0
 var hud_clock: Label
@@ -77,6 +79,11 @@ func _ready() -> void:
 	camera.size = zoom
 	camera.current = true
 	add_child(camera)
+	weather = Weather.new()
+	add_child(weather)
+	weather.setup(base_seed,player,camera)
+	weather.update_weather(elapsed)
+	atmosphere.update_clock(elapsed,weather.cover,weather.rain)
 	_make_hud()
 	_enter_zone(true)
 	_notice("Atravesse a névoa para explorar. Sua base fica aqui.")
@@ -123,7 +130,8 @@ func _enter_zone(base: bool) -> void:
 	add_child(zone)
 	var seed_value = base_seed if base else rng.randi_range(1,2147483646)
 	zone.generate(seed_value,base,base_records if base else null)
-	zone.update_fog(atmosphere.fog_color,atmosphere.daylight)
+	zone.update_fog(atmosphere.fog_color,atmosphere.daylight,weather.rain)
+	weather.bind_region(zone)
 	player.position = Vector3(0,zone.height_at(0,0)+0.1,0)
 	player.reset_motion()
 	if base:
@@ -154,8 +162,10 @@ func _process(delta: float) -> void:
 	lighting_timer += delta
 	if lighting_timer>=0.1:
 		lighting_timer = 0.0
-		atmosphere.update_clock(elapsed)
-		zone.update_fog(atmosphere.fog_color,atmosphere.daylight)
+		weather.update_weather(elapsed)
+		atmosphere.update_clock(elapsed,weather.cover,weather.rain)
+		zone.update_fog(atmosphere.fog_color,atmosphere.daylight,weather.rain)
+	weather.visual_update(delta,atmosphere.daylight)
 	attack_time = maxf(0.0,attack_time-delta)
 	gather_time = maxf(0.0,gather_time-delta)
 	if reload_left>0.0:
@@ -948,7 +958,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.10"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.11"
 	hud_clock = _label(info,16)
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
@@ -1027,7 +1037,7 @@ func _make_hud() -> void:
 	inventory_panel.setup(equip_item,toggle_inventory)
 
 func _update_hud() -> void:
-	hud_clock.text = Atmosphere.clock_text(elapsed)
+	hud_clock.text = Atmosphere.clock_text(elapsed)+" • "+weather.description()
 	hud_status.text = "%s  |  Vida %d  Fome %d  Sede %d" % [zone.profile,int(health),int(hunger),int(thirst)]
 	hud_inventory.text = "Madeira %d   Pedra %d   Ferro %d   Sementes %d   Frutos %d   Água %d" % [bag["wood"],bag["stone"],bag["iron"],bag["seeds"],bag["berries"],bag["water"]]
 	hud_tools.text = "Equipado: "+Equipment.NAMES[equipped]
