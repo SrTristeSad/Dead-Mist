@@ -40,7 +40,7 @@ func refresh(now: float) -> void:
 		child.queue_free()
 	hitbox.set_deferred("disabled",true)
 	var variant = absi(roundi(float(record.x)*97.0+float(record.z)*43.0))
-	var synty_model = Synty.resource(visuals,kind,stage,variant)
+	var synty_model = Synty.resource(visuals,kind,stage,variant,bool(record.get("dead_tree",false)))
 	if synty_model!=null:
 		if kind=="tree" and stage>=2:
 			_set_collider(0.32*[0.10,0.34,0.70,1.0][stage],2.2*[0.10,0.34,0.70,1.0][stage])
@@ -52,8 +52,8 @@ func refresh(now: float) -> void:
 	if kind == "tree":
 		var size = [0.10,0.34,0.70,1.0][stage]
 		Art.cylinder(visuals,0.27*size,0.18*size,2.2*size,Color("#67503b"),Vector3(0,1.1*size,0))
-		Art.cylinder(visuals,1.45*size,0.0,2.5*size,Color("#3c634b"),Vector3(0,2.5*size,0))
-		Art.cylinder(visuals,1.15*size,0.0,2.15*size,Color("#537655"),Vector3(0,3.5*size,0))
+		Art.cylinder(visuals,1.45*size,0.0,2.5*size,Color("#6f6250") if record.get("dead_tree",false) else Color("#3c634b"),Vector3(0,2.5*size,0))
+		Art.cylinder(visuals,1.15*size,0.0,2.15*size,Color("#827460") if record.get("dead_tree",false) else Color("#537655"),Vector3(0,3.5*size,0))
 		if stage >= 2:
 			_set_collider(0.32*size,2.2*size)
 	elif kind in Farm.CROPS:

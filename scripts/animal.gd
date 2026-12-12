@@ -14,6 +14,8 @@ var juvenile = false
 var fleeing = false
 
 func _ready() -> void:
+	floor_snap_length = 0.65
+	floor_max_angle = deg_to_rad(47.0)
 	add_to_group("animals")
 	collision_layer = 8
 	collision_mask = 1

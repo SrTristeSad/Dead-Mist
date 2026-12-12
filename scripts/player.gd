@@ -19,6 +19,8 @@ var action_kind = ""
 var action_angle = 0.0
 
 func _ready() -> void:
+	floor_snap_length = 0.65
+	floor_max_angle = deg_to_rad(47.0)
 	var hitbox = CollisionShape3D.new()
 	var capsule = CapsuleShape3D.new()
 	capsule.radius = 0.35

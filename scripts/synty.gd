@@ -24,12 +24,15 @@ static func human(parent: Node3D,infected: bool) -> Node3D:
 						child.set_surface_override_material(i,material)
 	return model
 
-static func resource(parent: Node3D,kind: String,stage: int,variant: int) -> Node3D:
+static func resource(parent: Node3D,kind: String,stage: int,variant: int,dead_tree: bool = false) -> Node3D:
 	var file = ""
 	var height = 1.0
 	if kind=="tree":
 		file = ["SM_Generic_Tree_01","SM_Generic_Tree_02","SM_Generic_Tree_03","SM_Generic_Tree_04"][posmod(variant,4)]
+		if dead_tree:
+			file = "SM_Generic_TreeDead_01"
 		height = [0.25,1.35,2.8,4.5][stage]
+		height *= [0.82,0.95,1.05,1.16][posmod(variant,4)]
 	elif kind in ["stone","iron"]:
 		file = "SM_Generic_Small_Rocks_0"+str(posmod(variant,5)+1)
 		height = 1.0

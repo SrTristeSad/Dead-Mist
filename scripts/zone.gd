@@ -4,6 +4,8 @@ const Art = preload("res://scripts/art.gd")
 const ResourceNode = preload("res://scripts/resource.gd")
 const Zombie = preload("res://scripts/zombie.gd")
 const Ruin = preload("res://scripts/ruin.gd")
+const Terrain = preload("res://scripts/terrain.gd")
+var terrain: Node3D
 var ruins: Array = []
 var spawn_exclusions: Array = []
 const FOG = preload("res://scripts/fog.gdshader")
@@ -19,7 +21,7 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 	is_base = base
 	rng.seed = seed_value
 	var ground_color = Color("#68785a")
-	var profiles = ["Bosque","Vale seco","Mata fechada","Campo abandonado","Bairro abandonado"]
+	var profiles = ["Bosque","Vale seco","Mata fechada","Campo abandonado","Bairro abandonado","Floresta morta","Região rochosa"]
 	profile = "Abrigo" if base else profiles[rng.randi_range(0,profiles.size()-1)]
 	if profile == "Vale seco":
 		ground_color = Color("#827c5c")
@@ -27,24 +29,46 @@ func generate(seed_value: int, base: bool, existing: Variant = null) -> void:
 		ground_color = Color("#4f6854")
 	elif profile == "Bairro abandonado":
 		ground_color = Color("#77796b")
-	_ground(ground_color)
-	_fog()
-	_decor(ground_color)
+	elif profile=="Floresta morta":
+		ground_color = Color("#807662")
+	elif profile=="Região rochosa":
+		ground_color = Color("#85857c")
 	zombie_count = rng.randi_range(0,4) if base else rng.randi_range(0,26)
 	if not base:
 		_generate_ruins()
+	terrain = Terrain.new()
+	add_child(terrain)
+	terrain.setup(seed_value,base,profile,ruins,ground_color)
+	_fog()
+	_decor(ground_color)
 	if existing is Array:
 		records = existing.duplicate(true)
 	else:
 		var abundance = rng.randf_range(0.0,1.0) if not base else 0.6
 		var counts = {"tree":int(48*abundance),"stone":int(18*abundance),"iron":rng.randi_range(0,10),"berries":int(14*abundance),"water":rng.randi_range(0,5),"carrot":rng.randi_range(0,5),"potato":rng.randi_range(0,5)}
+		if not base:
+			if profile=="Mata fechada":
+				counts.tree = int(70*abundance)
+			elif profile=="Vale seco":
+				counts.tree = int(18*abundance)
+				counts.berries = int(5*abundance)
+			elif profile=="Região rochosa":
+				counts.stone = int(34*abundance)
+				counts.iron = int(15*abundance)
+				counts.tree = int(13*abundance)
+			elif profile=="Floresta morta":
+				counts.tree = int(36*abundance)
+				counts.berries = int(3*abundance)
 		if base:
 			counts = {"tree":24,"stone":10,"iron":3,"berries":6,"water":2,"carrot":3,"potato":3}
 		for kind in counts:
 			for i in range(int(counts[kind])):
 				var p = _free_point(6.5,32.0)
 				if p != Vector2.ZERO:
-					records.append({"kind":kind,"x":p.x,"z":p.y,"hp":3 if kind=="tree" else 2})
+					var record = {"kind":kind,"x":p.x,"z":p.y,"hp":3 if kind=="tree" else 2}
+					if kind=="tree" and profile=="Floresta morta":
+						record["dead_tree"] = true
+					records.append(record)
 	if not base:
 		for ruin in ruins:
 			var loot_pos = Vector2(float(ruin.x),float(ruin.z))
@@ -94,6 +118,12 @@ func _free_point(minimum: float, maximum: float) -> Vector2:
 			if p.distance_to(Vector2(float(r["x"]),float(r["z"])))<2.9:
 				free = false
 				break
+		if free and is_instance_valid(terrain):
+			var center_height = height_at(p.x,p.y)
+			for offset in [Vector2(0.7,0),Vector2(-0.7,0),Vector2(0,0.7),Vector2(0,-0.7)]:
+				if absf(height_at(p.x+offset.x,p.y+offset.y)-center_height)>0.50:
+					free = false
+					break
 		if free:
 			return p
 	return Vector2.ZERO
@@ -106,7 +136,7 @@ func populate(player: Node3D, now: float, attack_callback: Callable) -> void:
 		if p == Vector2.ZERO:
 			continue
 		var z = Zombie.new()
-		z.position = Vector3(p.x,0.1,p.y)
+		z.position = Vector3(p.x,height_at(p.x,p.y)+0.1,p.y)
 		z.target = player
 		z.chase_speed = rng.randf_range(1.7,3.1)
 		z.attacked.connect(attack_callback)
@@ -116,7 +146,7 @@ func populate(player: Node3D, now: float, attack_callback: Callable) -> void:
 func spawn_resource(record: Dictionary, now: float) -> void:
 	var obj = ResourceNode.new()
 	obj.record = record
-	obj.position = Vector3(float(record["x"]),0,float(record["z"]))
+	obj.position = Vector3(float(record["x"]),height_at(float(record.x),float(record.z)),float(record["z"]))
 	add_child(obj)
 	obj.refresh(now)
 
@@ -125,17 +155,8 @@ func remove_resource(obj: Node3D) -> void:
 	obj.remove_from_group("resources")
 	obj.queue_free()
 
-func _ground(color: Color) -> void:
-	var ground = StaticBody3D.new()
-	ground.collision_layer = 1
-	add_child(ground)
-	Art.box(ground,Vector3(92,0.5,92),color,Vector3(0,-0.25,0))
-	var col = CollisionShape3D.new()
-	var shape = BoxShape3D.new()
-	shape.size = Vector3(92,0.5,92)
-	col.shape = shape
-	col.position.y = -0.25
-	ground.add_child(col)
+func height_at(x: float,z: float) -> float:
+	return terrain.ground_height(Vector2(x,z)) if is_instance_valid(terrain) else 0.0
 
 func _fog() -> void:
 	var mat = ShaderMaterial.new()
@@ -152,12 +173,21 @@ func _fog() -> void:
 		add_child(fog)
 
 func _decor(color: Color) -> void:
-	for i in range(90):
+	var amount = 110 if profile=="Mata fechada" else (30 if profile in ["Vale seco","Floresta morta","Região rochosa"] else 65)
+	for i in range(amount):
 		var angle = rng.randf()*TAU
-		var p = Vector2(cos(angle),sin(angle))*sqrt(rng.randf())*34.0
-		var patch = Art.rock(self,Vector3(rng.randf_range(0.8,3.2),0.025,rng.randf_range(0.7,2.5)),color.darkened(rng.randf_range(0.04,0.14)),Vector3(p.x,0.012,p.y))
-		patch.rotation.y = angle
-		if i%3 == 0:
-			for j in range(3):
-				var blade = Art.cylinder(self,0.07,0.0,rng.randf_range(0.18,0.38),color.lightened(0.08),Vector3(p.x+j*0.14,0.12,p.y))
-				blade.rotation.z = rng.randf_range(-0.25,0.25)
+		var p = Vector2(cos(angle),sin(angle))*sqrt(rng.randf())*32.0
+		if p.length()<5.0:
+			continue
+		var blocked = false
+		for ruin in ruins:
+			if p.distance_to(Vector2(float(ruin.x),float(ruin.z)))<6.2:
+				blocked = true
+				break
+		if blocked:
+			continue
+		for j in range(3):
+			var x = p.x+j*0.14
+			var h = height_at(x,p.y)
+			var blade = Art.cylinder(self,0.065,0.0,rng.randf_range(0.16,0.36),color.lightened(0.12),Vector3(x,h+0.09,p.y))
+			blade.rotation.z = rng.randf_range(-0.3,0.3)

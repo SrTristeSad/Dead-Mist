@@ -25,6 +25,13 @@ try {
             Copy-Item -LiteralPath $from -Destination $target -Recurse -Force
         }
     }
+    # Fix text resource paths in the original pack without modifying binary meshes.
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    Get-ChildItem -LiteralPath $target -Recurse -File | Where-Object { $_.Extension -in @(".tscn",".tres",".import") } | ForEach-Object {
+        $original = [IO.File]::ReadAllText($_.FullName)
+        $fixed = $original -creplace "res://assets/Synty/", "res://Assets/Synty/"
+        if ($fixed -cne $original) { [IO.File]::WriteAllText($_.FullName,$fixed,$utf8) }
+    }
     $extras = @{'POLYGON_BowAndCrossbow_SourceFiles*.zip'='bow';'POLYGON_AdultFacePlates_SourceFiles*.zip'='faces';'POLYGON_QuadBike_SourceFiles*.zip'='quad';'POLYGON_BubblegumKillStick_SourceFiles*.zip'='killstick'}
     foreach ($pattern in $extras.Keys) {
         $file = Get-ChildItem -LiteralPath $ZipFolder -Filter $pattern -File | Select-Object -First 1

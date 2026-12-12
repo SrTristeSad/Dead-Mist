@@ -27,6 +27,8 @@ var wander_timer = 0.0
 var home = Vector3.ZERO
 
 func _ready() -> void:
+	floor_snap_length = 0.65
+	floor_max_angle = deg_to_rad(47.0)
 	add_to_group("zombies")
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4

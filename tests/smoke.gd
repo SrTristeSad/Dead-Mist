@@ -207,6 +207,9 @@ func _run() -> void:
 	if pickable.picker.shape==null or not pickable.picker.get_parent().is_in_group("resource_picker"):
 		failures.append("Resource click hitbox")
 	pickable.queue_free()
+	# Terrain sample agrees across same-seed regions and keeps base center flat.
+	if absf(game.zone.height_at(0,0))>0.01 or absf(game.zone.height_at(18,9))>0.01:
+		failures.append("Flat permanent base")
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()
@@ -215,7 +218,7 @@ func _run() -> void:
 	root.add_child(b)
 	a.generate(12345,false)
 	b.generate(12345,false)
-	if a.records!=b.records or a.zombie_count!=b.zombie_count or a.ruins!=b.ruins:
+	if a.records!=b.records or a.zombie_count!=b.zombie_count or a.ruins!=b.ruins or absf(a.height_at(16,4)-b.height_at(16,4))>0.0001:
 		failures.append("Deterministic zone")
 	for record in a.records:
 		var radius = Vector2(float(record["x"]),float(record["z"])).length()
@@ -245,6 +248,13 @@ func _run() -> void:
 		generated.queue_free()
 	if not found_ruin:
 		failures.append("Procedural ruins")
+	var has_relief = false
+	for x in range(-24,25,3):
+		for zz in range(-24,25,3):
+			if absf(a.height_at(x,zz))>0.05:
+				has_relief = true
+	if not has_relief or absf(a.height_at(0,0))>0.01:
+		failures.append("Relief and central landing")
 	game.queue_free()
 	a.queue_free()
 	b.queue_free()

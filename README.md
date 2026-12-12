@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.8
+## Protótipo 0.9
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -70,3 +70,7 @@ Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.go
 
 ## POLYGON Starter (0.8)
 Execute INSTALAR_POLYGON.bat e selecione a pasta onde estão os ZIPs originais. Use Godot 4.6.2 ou superior para o Starter. Os assets Synty são locais e ignorados pelo Git: não os publique no repositório. O código prioriza personagens, árvores, rochas e caixas do Starter; o personagem usa poses procedurais simples no esqueleto e o zumbi é uma variante de material provisória. Sem os assets, mantém os modelos anteriores. O instalador também extrai os quatro pacotes FBX opcionais, mas não os integra à jogabilidade ainda. Casas e veículos do Starter foram identificados para uso posterior; os interiores existentes não foram substituídos. Validação visual e ajuste da pose/encaixe de ferramentas pendentes.
+
+## Terreno e vegetação (0.9)
+- Malha contínua triangulada, colisão correspondente e altura interpolada para posicionar recursos, zumbis e animais. Base plana para preservar construções antigas; expedições com relevo, trilhas, centro plano, transição suave para a névoa e áreas niveladas em torno das casas. Floresta morta e região rochosa adicionadas. A abundância continua variável.
+- Com Starter instalado, uma das cinco peças de terreno POLYGON pode ser inserida em uma área livre da expedição, com o colisor original; a altura é amostrada a partir das faces da malha de colisão. Montanhas POLYGON no horizonte, árvores com variação de altura e árvores mortas nas regiões apropriadas. Sem assets, a malha procedural permanece funcional. A instalação corrige o caminho res://assets/Synty para res://Assets/Synty nos recursos de texto. Reexecute INSTALAR_POLYGON.bat mesmo se já instalou o pacote. O repositório continua sem os assets originais. A geração e o aspecto visual com os assets locais precisam de teste no Godot 4.6.2.

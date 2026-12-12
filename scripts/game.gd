@@ -131,7 +131,7 @@ func _enter_zone(base: bool) -> void:
 	add_child(zone)
 	var seed_value = base_seed if base else rng.randi_range(1,2147483646)
 	zone.generate(seed_value,base,base_records if base else null)
-	player.position = Vector3(0,0.1,0)
+	player.position = Vector3(0,zone.height_at(0,0)+0.1,0)
 	player.reset_motion()
 	if base:
 		building = Building.new()
@@ -517,7 +517,7 @@ func _spawn_animal(record: Dictionary,domestic: bool) -> void:
 	animal.domestic = domestic
 	animal.target = player
 	animal.juvenile = elapsed<float(record.adult_at)
-	animal.position = Vector3(float(record.x),0.1,float(record.z))
+	animal.position = Vector3(float(record.x),zone.height_at(float(record.x),float(record.z))+0.1,float(record.z))
 	zone.add_child(animal)
 
 func _place_herd() -> void:
@@ -950,7 +950,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.8"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.9"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
