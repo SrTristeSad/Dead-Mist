@@ -14,6 +14,7 @@ var loaded = 0
 var reload_left = 0.0
 var gather_time = 0.0
 var inventory_panel: PanelContainer
+var pending_clicks: Array[Vector2] = []
 var herd: Array = []
 var herd_timer = 0.0
 var cooking_selection = 0
@@ -123,6 +124,7 @@ func _enter_zone(base: bool) -> void:
 		building = null
 		remove_child(zone)
 		zone.queue_free()
+	pending_clicks.clear()
 	in_base = base
 	zone = Zone.new()
 	zone.name = "Region"
@@ -268,6 +270,41 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom = maxf(12.0,zoom-2.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom = minf(34.0,zoom+2.0)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if not inventory_panel.visible:
+				pending_clicks.append(event.position)
+				get_viewport().set_input_as_handled()
+
+func _physics_process(_delta: float) -> void:
+	if pending_clicks.is_empty() or not is_instance_valid(zone):
+		return
+	var point = pending_clicks.pop_front()
+	pending_clicks.clear()
+	click_world(point)
+
+func click_world(screen: Vector2) -> void:
+	var start = camera.project_ray_origin(screen)
+	var end = start+camera.project_ray_normal(screen)*150.0
+	var query = PhysicsRayQueryParameters3D.create(start,end,1|4|8|16)
+	query.collide_with_areas = true
+	var hit = get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var obj = hit.collider
+	if obj is Area3D and obj.is_in_group("resource_picker"):
+		obj = obj.get_parent()
+	if obj.is_in_group("resources"):
+		gather(obj)
+	elif obj.is_in_group("zombies") or obj.is_in_group("animals"):
+		if obj.is_in_group("animals") and obj.domestic:
+			_notice("Animal doméstico. Use M para alimentar.")
+			return
+		attack(obj)
+	else:
+		# Empty terrain: face cursor and swing, without snapping to an unrelated target.
+		if equipped!="pistol" and attack_time<=0.0 and gather_time<=0.0 and reload_left<=0.0:
+			attack_time = Equipment.cooldown(equipped)
+			player.perform_action("swing",hit.position,0.32)
 
 func _nearest(group: String, distance: float, filter_kind: String = "") -> Node3D:
 	var best: Node3D = null
@@ -284,12 +321,15 @@ func _nearest(group: String, distance: float, filter_kind: String = "") -> Node3
 func _add_item(kind: String, amount: int) -> void:
 	bag[kind] = int(bag.get(kind,0))+amount
 
-func gather() -> void:
+func gather(selected: Node3D = null) -> void:
 	if gather_time>0.0 or attack_time>0.0 or reload_left>0.0:
 		return
-	var obj = _nearest("resources",3.0)
+	var obj = selected if is_instance_valid(selected) else _nearest("resources",3.0)
 	if obj == null:
 		_notice("Nenhum recurso ao alcance.")
+		return
+	if not obj.is_in_group("resources") or player.global_position.distance_to(obj.global_position)>3.0:
+		_notice("Aproxime-se do recurso para coletar.")
 		return
 	var kind = str(obj.record["kind"])
 	var query = PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP*0.7,obj.global_position+Vector3.UP*0.7,1,[obj.get_rid()])
@@ -406,7 +446,7 @@ func _combat_target(reach: float) -> Node3D:
 			return best
 	return null
 
-func attack() -> void:
+func attack(selected: Node3D = null) -> void:
 	if attack_time>0.0 or gather_time>0.0 or reload_left>0.0:
 		return
 	var item = equipped
@@ -414,7 +454,18 @@ func attack() -> void:
 	if ranged and loaded<=0:
 		_notice("Sem munição na arma. Y recarrega.")
 		return
-	var enemy = _combat_target(Equipment.reach(item))
+	var enemy = selected if is_instance_valid(selected) else _combat_target(Equipment.reach(item))
+	if is_instance_valid(selected):
+		if not (enemy.is_in_group("zombies") or enemy.is_in_group("animals")):
+			return
+		if enemy.is_in_group("animals") and enemy.domestic:
+			return
+		if player.global_position.distance_to(enemy.global_position)>Equipment.reach(item):
+			_notice("Alvo fora do alcance.")
+			return
+		if not _target_clear(enemy):
+			_notice("Um obstáculo bloqueia o alvo.")
+			return
 	var aim = player.position+Vector3.FORWARD.rotated(Vector3.UP,player.visual.rotation.y)*2.0
 	if enemy!=null:
 		aim = enemy.global_position
@@ -851,6 +902,7 @@ func _notice(text: String) -> void:
 
 func _label(parent: Control, size: int = 16) -> Label:
 	var label = Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size",size)
 	parent.add_child(label)
 	return label
@@ -895,9 +947,10 @@ func _make_hud() -> void:
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(header)
 	var info = VBoxContainer.new()
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.6"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.7"
 	hud_status = _label(info,18)
 	hud_inventory = _label(info)
 	hud_tools = _label(info)
@@ -915,6 +968,7 @@ func _make_hud() -> void:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(bottom)
 	var directions = GridContainer.new()
+	directions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	directions.columns = 3
 	bottom.add_child(directions)
 	directions.add_child(Control.new())
@@ -928,6 +982,7 @@ func _make_hud() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(spacer)
 	var actions = GridContainer.new()
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	actions.columns = 3
 	bottom.add_child(actions)
 	_button(actions,"E • Coletar",gather)
@@ -937,6 +992,7 @@ func _make_hud() -> void:
 	_button(actions,"Q • Comer",eat)
 	_button(actions,"G • Beber",drink)
 	var build_buttons = GridContainer.new()
+	build_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	build_buttons.columns = 4
 	layout.add_child(build_buttons)
 	_button(build_buttons,"B • Construir",toggle_build)
@@ -948,6 +1004,7 @@ func _make_hud() -> void:
 	_button(build_buttons,"2 • Picareta",func(): craft("pickaxe"))
 	_button(build_buttons,"3 • Lança",func(): craft("spear"))
 	var farm_buttons = GridContainer.new()
+	farm_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	farm_buttons.columns = 6
 	layout.add_child(farm_buttons)
 	_button(farm_buttons,"X • Cultivo",next_crop)
@@ -1011,7 +1068,7 @@ func _update_hud() -> void:
 		if resource.record.has("planted"):
 			hud_hint.text += " | Crescimento: %d%%" % int(Farm.growth(resource.record,elapsed)*100.0)
 	else:
-		hud_hint.text = "Névoa → "+("nova expedição" if in_base else "abrigo")+"  |  WASD / setas • roda: zoom"
+		hud_hint.text = "Névoa → "+("nova expedição" if in_base else "abrigo")+"  |  WASD • clique: interagir • roda: zoom"
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

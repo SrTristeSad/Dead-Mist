@@ -2,10 +2,12 @@ extends StaticBody3D
 
 const Art = preload("res://scripts/art.gd")
 const Farm = preload("res://scripts/farm.gd")
+const Models = preload("res://scripts/models.gd")
 var record: Dictionary
 var stage = -1
 var visuals: Node3D
 var hitbox: CollisionShape3D
+var picker: CollisionShape3D
 
 func _ready() -> void:
 	add_to_group("resources")
@@ -15,6 +17,15 @@ func _ready() -> void:
 	add_child(visuals)
 	hitbox = CollisionShape3D.new()
 	add_child(hitbox)
+	var area = Area3D.new()
+	area.collision_layer = 16
+	area.collision_mask = 0
+	area.monitoring = false
+	area.monitorable = false
+	area.add_to_group("resource_picker")
+	add_child(area)
+	picker = CollisionShape3D.new()
+	area.add_child(picker)
 
 func refresh(now: float) -> void:
 	var kind = str(record.get("kind","tree"))
@@ -22,10 +33,13 @@ func refresh(now: float) -> void:
 	if stage == new_stage:
 		return
 	stage = new_stage
+	_update_picker(kind)
 	for child in visuals.get_children():
 		visuals.remove_child(child)
 		child.queue_free()
 	hitbox.set_deferred("disabled",true)
+	if _external_visual(kind):
+		return
 	if kind == "tree":
 		var size = [0.10,0.34,0.70,1.0][stage]
 		Art.cylinder(visuals,0.27*size,0.18*size,2.2*size,Color("#67503b"),Vector3(0,1.1*size,0))
@@ -76,3 +90,61 @@ func _set_collider(radius: float, height: float) -> void:
 	hitbox.set_deferred("shape",shape)
 	hitbox.set_deferred("position",Vector3(0,height*0.5,0))
 	hitbox.set_deferred("disabled",false)
+
+func _update_picker(kind: String) -> void:
+	var shape = BoxShape3D.new()
+	var size = Vector3(1.15,0.9,1.15)
+	if kind=="tree":
+		var ratio = [0.20,0.34,0.70,1.0][stage]
+		size = Vector3(2.8,4.6,2.8)*ratio
+	elif kind in Farm.CROPS:
+		size = Vector3(0.9,0.8,0.9)
+	elif kind=="water":
+		size = Vector3(0.65,0.8,0.65)
+	elif kind in ["stone","iron"]:
+		size = Vector3(1.6,1.15,1.4)
+	shape.size = size
+	picker.set_deferred("shape",shape)
+	picker.set_deferred("position",Vector3(0,size.y*0.5,0))
+
+func _external_visual(kind: String) -> bool:
+	var file = ""
+	var height = 1.0
+	match kind:
+		"tree":
+			file = "nature/tree_pineTallA.glb" if absf(float(record.x))>absf(float(record.z)) else "nature/tree_oak.glb"
+			height = [0.22,1.35,2.8,4.5][stage]
+		"stone":
+			file = "nature/rock_largeA.glb"
+			height = 1.0
+		"iron":
+			file = "nature/rock_largeB.glb"
+			height = 1.05
+		"berries":
+			file = "nature/plant_bush.glb"
+			height = 0.85
+		"carrot":
+			if stage<3:
+				return false
+			file = "nature/crop_carrot.glb"
+			height = 0.55
+		"water":
+			file = "survival/bottle.glb"
+			height = 0.58
+		"loot":
+			file = "survival/chest.glb"
+			height = 0.6
+		_:
+			return false
+	var model = Models.spawn(visuals,file,height)
+	if model==null:
+		return false
+	if kind=="tree" and stage>=2:
+		_set_collider(0.32*height/4.5,2.2*height/4.5)
+	elif kind in ["stone","iron"]:
+		_set_collider(0.68,1.0)
+	if kind=="berries":
+		for n in range(5):
+			var a = n*TAU/5
+			Art.rock(visuals,Vector3(0.12,0.12,0.12),Color("#a4473d"),Vector3(cos(a)*0.35,0.55,sin(a)*0.35))
+	return true

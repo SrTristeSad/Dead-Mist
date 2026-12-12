@@ -2,6 +2,10 @@ extends CharacterBody3D
 
 signal attacked(amount: float)
 const Art = preload("res://scripts/art.gd")
+const Models = preload("res://scripts/models.gd")
+var external_model: Node3D
+var external_animation: AnimationPlayer
+var attack_visual = 0.0
 const Steering = preload("res://scripts/steering.gd")
 var memory = 0.0
 var last_seen = Vector3.ZERO
@@ -33,7 +37,12 @@ func _ready() -> void:
 	add_child(col)
 	visual = Node3D.new()
 	add_child(visual)
-	limbs = Art.human(visual,true)
+	external_model = Models.spawn(visual,"characters/Zombie_Basic.gltf",1.9,PI)
+	if external_model==null:
+		limbs = Art.human(visual,true)
+	else:
+		external_animation = Models.animation_player(external_model)
+		Models.animate(external_animation,["idle","stand"])
 	home = position
 	wander_angle = randf()*TAU
 	turn_bias = -1 if randf()<0.5 else 1
@@ -62,6 +71,7 @@ func _physics_process(delta: float) -> void:
 		if visible and distance<=1.35:
 			if cooldown<=0.0:
 				cooldown = 1.25
+				attack_visual = 0.55
 				attacked.emit(8.0)
 		elif goal.length()>0.55:
 			direction = goal.normalized()
@@ -97,7 +107,16 @@ func _physics_process(delta: float) -> void:
 	if direction.length_squared()>0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y,atan2(-direction.x,-direction.z),minf(delta*9.0,1.0))
 		phase += delta*7.0
-	Art.animate(limbs,phase,direction.length_squared()>0.01,true)
+	if external_model==null:
+		Art.animate(limbs,phase,direction.length_squared()>0.01,true)
+	else:
+		attack_visual = maxf(0.0,attack_visual-delta)
+		if attack_visual>0.0:
+			Models.animate(external_animation,["attack","walk","idle"])
+		elif direction.length_squared()>0.01:
+			Models.animate(external_animation,["walk","run","idle"])
+		else:
+			Models.animate(external_animation,["idle","stand"])
 
 func hit(damage: int = 1) -> bool:
 	hp -= damage

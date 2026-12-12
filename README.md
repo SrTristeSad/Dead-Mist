@@ -10,7 +10,7 @@ Sobrevivência 3D offline em Godot 4.3 ou superior. Base permanente, expediçõe
 ## Controles
 WASD / setas: andar. E: coletar. F: atacar. P: plantar. R: regar. Q: comer. G: beber. F5: salvar durante o jogo (no editor, F5 inicia o jogo). Roda do mouse: zoom. Os botões da interface também acionam as interações; setas na interface permitem testar movimento por toque.
 
-## Protótipo 0.6
+## Protótipo 0.7
 - A base conserva alterações dos recursos e árvores plantadas. O salvamento guarda inventário, necessidades e tempo de jogo; ao reabrir, começa na base.
 - A névoa da base abre uma nova expedição. Qualquer borda da expedição retorna à base. A região externa é descartada ao sair (decisão provisória).
 - Recursos, tipos de região e quantidade de zumbis variam proceduralmente. A chegada no centro tem área livre.
@@ -63,3 +63,7 @@ Feche o jogo e o Godot. Execute `ATUALIZAR.bat` na pasta que contém `project.go
 - Z alterna equipamentos disponíveis; TAB abre/fecha a mochila com quantidades e seleção de equipamento. 1/2/3 fabricam e equipam ferramentas; E seleciona automaticamente o machado/picareta apropriado para coleta. F usa o item equipado. Modelos originais provisórios na mão e animações de golpe, coleta e disparo.
 - Machado/picareta têm 40 usos; lança 35. Gastam durabilidade em impactos e quebram, podendo ser fabricados novamente. Salvamentos anteriores recebem durabilidade inicial. Mãos continuam permitindo coleta básica.
 - Caixas de saque podem conter uma pistola fictícia e munição. Y inicia recarga de 1,4 s, cancelada se trocar de equipamento; F seleciona o zumbi visível mais próximo, ou animal silvestre, dentro do alcance. A arma não dispara sem alvo visível. Munição e estado de equipamento persistem. Sem recarga automática, sons, projéteis visuais, mira manual, dano localizado ou animações profissionais. O inventário não pausa o jogo e ainda não tem limite de mochila. Valores de balanceamento provisórios.
+
+## Mouse e modelos externos (0.7)
+- Clique esquerdo em zumbi/animal silvestre para atacar o alvo escolhido. Clique em árvore, pedra, ferro, frutos, planta ou caixa para coletar. Respeita alcance, tempo entre ações e obstáculos. Clique no terreno gira e executa golpe sem alvo com arma branca. E/F continuam funcionando. A mochila bloqueia cliques no mundo.
+- Execute BAIXAR_MODELOS.bat uma vez para instalar modelos CC0 Kenney e Quaternius. Veja assets/README.md. O jogo carrega modelos disponíveis e mantém fallback. Não estão inclusos no ZIP do repositório. A integração de animações e orientação requer teste visual. O sobrevivente com equipamento ainda usa rig provisório.

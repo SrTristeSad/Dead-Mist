@@ -197,6 +197,16 @@ func _run() -> void:
 	if not game.inventory_panel.visible:
 		failures.append("Inventory panel")
 	game.toggle_inventory()
+	# Selection hitbox exists even on non-solid plants.
+	var ResourceNode = load("res://scripts/resource.gd")
+	var pickable = ResourceNode.new()
+	pickable.record = {"kind":"berries","x":0,"z":0}
+	game.zone.add_child(pickable)
+	pickable.refresh(game.elapsed)
+	await process_frame
+	if pickable.picker.shape==null or not pickable.picker.get_parent().is_in_group("resource_picker"):
+		failures.append("Resource click hitbox")
+	pickable.queue_free()
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()

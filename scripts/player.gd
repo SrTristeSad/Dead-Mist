@@ -1,6 +1,9 @@
 extends CharacterBody3D
 
 const Art = preload("res://scripts/art.gd")
+const Models = preload("res://scripts/models.gd")
+var external_model: Node3D
+var external_animation: AnimationPlayer
 var visual: Node3D
 var limbs: Dictionary
 var phase = 0.0
@@ -26,6 +29,12 @@ func _ready() -> void:
 	hand_item = Node3D.new()
 	limbs["arm_1"].add_child(hand_item)
 	hand_item.position = Vector3(0,-0.54,0)
+	external_model = Models.spawn(visual,"characters/Characters_Matt.gltf",1.95,PI)
+	if external_model!=null:
+		external_animation = Models.animation_player(external_model)
+		# Keep the original rig available for equipped items until a proper bone socket is mapped.
+		_update_model_visibility()
+		Models.animate(external_animation,["idle","stand"])
 	collision_layer = 2
 	collision_mask = 1 | 4
 
@@ -55,6 +64,13 @@ func _physics_process(delta: float) -> void:
 			angle = 0.65+0.95*swing
 		limbs["arm_1"].rotation.x = angle
 		action_left = maxf(0.0,action_left-delta)
+	if is_instance_valid(external_model) and external_model.visible:
+		if action_left>0.0:
+			Models.animate(external_animation,["attack","punch","idle"])
+		elif axis.length_squared()>0.01:
+			Models.animate(external_animation,["run","walk"])
+		else:
+			Models.animate(external_animation,["idle","stand"])
 
 func reset_motion() -> void:
 	velocity = Vector3.ZERO
@@ -80,3 +96,14 @@ func set_equipment(item: String) -> void:
 		hand_item.remove_child(child)
 		child.queue_free()
 	Art.equipment(hand_item,item)
+	_update_model_visibility()
+
+func _update_model_visibility() -> void:
+	if not is_instance_valid(external_model):
+		return
+	# Imported survivor is used unarmed; equipped actions retain the working grip rig.
+	var imported = equipped=="hands"
+	external_model.visible = imported
+	for child in visual.get_children():
+		if child!=external_model and child is Node3D:
+			child.visible = not imported
