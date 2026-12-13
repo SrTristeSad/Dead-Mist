@@ -10,6 +10,11 @@ const Equipment = preload("res://scripts/equipment.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Atmosphere = preload("res://scripts/atmosphere.gd")
 const Weather = preload("res://scripts/weather.gd")
+const Soundscape = preload("res://scripts/soundscape.gd")
+var soundscape: Node3D
+var audio_settings = {"master":0.75,"ambience":0.65,"effects":0.8}
+var audio_panel: PanelContainer
+var audio_value_labels: Dictionary = {}
 const Quad = preload("res://scripts/quad.gd")
 const Archery = preload("res://scripts/archery.gd")
 const ArrowProjectile = preload("res://scripts/arrow_projectile.gd")
@@ -90,6 +95,9 @@ func _ready() -> void:
 	player.name = "Player"
 	add_child(player)
 	player.set_equipment(equipped)
+	soundscape = Soundscape.new()
+	add_child(soundscape)
+	soundscape.setup(player,audio_settings,not testing)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
@@ -114,7 +122,7 @@ func _setup_input() -> void:
 		"craft_axe":[KEY_1],"craft_pickaxe":[KEY_2],"craft_spear":[KEY_3],
 		"crop_next":[KEY_X],"crop_plant":[KEY_H],"cook":[KEY_K],"storage_next":[KEY_L],"deposit":[KEY_J],"withdraw":[KEY_U],
 		"animal_action":[KEY_M],"egg_collect":[KEY_O],"cook_next":[KEY_I],
-		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7],"trough":[KEY_8],"companion":[KEY_9]
+		"equip_next":[KEY_Z],"reload":[KEY_Y],"inventory":[KEY_TAB],"repair":[KEY_4],"quad_mount":[KEY_5],"quad_fuel":[KEY_6],"feeder":[KEY_7],"trough":[KEY_8],"companion":[KEY_9],"audio_options":[KEY_F10]
 	}
 	for action in mapping:
 		if not InputMap.has_action(action):
@@ -150,6 +158,8 @@ func _enter_zone(base: bool) -> void:
 		feeder_panel.visible = false
 	if is_instance_valid(trough_panel):
 		trough_panel.visible = false
+	if is_instance_valid(audio_panel):
+		audio_panel.visible = false
 	in_base = base
 	if base:
 		base_spawn_left = rng.randf_range(55.0,85.0)
@@ -162,6 +172,7 @@ func _enter_zone(base: bool) -> void:
 	weather.bind_region(zone)
 	player.position = Vector3(0,zone.height_at(0,0)+0.1,0)
 	player.reset_motion()
+	soundscape.reset_region()
 	if base:
 		building = Building.new()
 		zone.add_child(building)
@@ -237,6 +248,8 @@ func _process(delta: float) -> void:
 		toggle_trough()
 	if Input.is_action_just_pressed("companion"):
 		toggle_companion()
+	if Input.is_action_just_pressed("audio_options"):
+		toggle_audio_options()
 	message_time = maxf(0.0,message_time-delta)
 	if message_time <= 0.0:
 		hud_message.text = ""
@@ -258,6 +271,7 @@ func _process(delta: float) -> void:
 		_notice("Você caiu. De volta ao abrigo.")
 	if Vector2(player.position.x,player.position.z).length() >= Zone.RADIUS:
 		_enter_zone(not in_base)
+	soundscape.tick(delta,weather)
 	zone.update_views(player.global_position)
 	var desired = player.position + camera_offset
 	camera.position = camera.position.lerp(desired,1.0-exp(-delta*12.0))
@@ -358,7 +372,7 @@ func _physics_process(_delta: float) -> void:
 	click_world(point)
 
 func click_world(screen: Vector2) -> void:
-	if player.driving or feeder_panel.visible or trough_panel.visible:
+	if player.driving or feeder_panel.visible or trough_panel.visible or audio_panel.visible:
 		return
 	var start = camera.project_ray_origin(screen)
 	var end = start+camera.project_ray_normal(screen)*150.0
@@ -465,6 +479,7 @@ func gather(selected: Node3D = null) -> void:
 		else:
 			equip_item("hands")
 		player.perform_action("swing",obj.global_position,0.32)
+		soundscape.play_event("wood" if kind=="tree" else "stone",obj.global_position+Vector3.UP*0.8)
 		if equipped==tool:
 			_wear_tool(tool)
 		obj.record["hp"] = int(obj.record.get("hp",2))-power
@@ -474,6 +489,7 @@ func gather(selected: Node3D = null) -> void:
 			return
 	else:
 		player.perform_action("gather",obj.global_position,0.28)
+		soundscape.play_event("gather",obj.global_position+Vector3.UP*0.35)
 	if kind == "tree":
 		_add_item("wood",4)
 		_add_item("seeds",1)
@@ -553,6 +569,8 @@ func reload_weapon() -> void:
 	_notice("Recarregando...")
 
 func toggle_inventory() -> void:
+	if is_instance_valid(audio_panel):
+		audio_panel.visible = false
 	inventory_panel.visible = not inventory_panel.visible
 	if inventory_panel.visible:
 		_refresh_inventory()
@@ -1066,6 +1084,7 @@ func place_build() -> void:
 		return
 	if building.place(player,zone.records,_build_obstacles(),bag):
 		_notice("Construção concluída.")
+		soundscape.play_event("build",building.position_of(building.records.back())+Vector3.UP*0.7)
 		save_game()
 	else:
 		_notice("Local inválido ou materiais insuficientes.")
@@ -1077,6 +1096,7 @@ func open_door() -> void:
 	if is_instance_valid(building) and building.toggle_door(player,_build_obstacles()):
 		save_game()
 		_notice("Porta acionada.")
+		soundscape.play_event("door",player.global_position+Vector3.UP*0.6)
 	else:
 		_notice("Aproxime-se de uma porta ou portão e mantenha a passagem livre.")
 
@@ -1114,7 +1134,7 @@ func save_game() -> void:
 	if player.driving or not quad_in_base:
 		saved_quad.x = 3.2
 		saved_quad.z = 0.0
-	var payload = {"gear_levels":gear_levels,"crossbow_loaded":crossbow_loaded,"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
+	var payload = {"audio":audio_settings,"gear_levels":gear_levels,"crossbow_loaded":crossbow_loaded,"quad":saved_quad,"equipment":equipped,"wear":wear,"loaded":loaded,"herd":herd,"structures":structures,"version":1,"base_seed":base_seed,"base_records":base_records,
 		"elapsed":elapsed,"bag":bag,"health":health,"hunger":hunger,"thirst":thirst,
 		"expedition":expedition}
 	var file = FileAccess.open(SAVE_PATH+".tmp",FileAccess.WRITE)
@@ -1133,6 +1153,9 @@ func _load_game() -> void:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
 	if not data is Dictionary or int(data.get("version",0))!=1:
 		return
+	var saved_audio = data.get("audio",{})
+	if saved_audio is Dictionary:
+		audio_settings = Soundscape.clean_settings(saved_audio)
 	var stored_quad = data.get("quad",{})
 	if stored_quad is Dictionary:
 		quad_data = Quad.normalize(stored_quad)
@@ -1221,7 +1244,7 @@ func _make_hud() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(info)
 	var title = _label(info,25)
-	title.text = "DEAD MIST  /  PROTÓTIPO 0.20"
+	title.text = "DEAD MIST  /  PROTÓTIPO 0.21"
 	hud_clock = _label(info,16)
 	hud_quad = _label(info,15)
 	hud_status = _label(info,18)
@@ -1298,6 +1321,7 @@ func _make_hud() -> void:
 	_button(farm_buttons,"Z • Equipar",next_equipment)
 	_button(farm_buttons,"Y • Recarregar",reload_weapon)
 	_button(farm_buttons,"TAB • Mochila",toggle_inventory)
+	_button(farm_buttons,"F10 • Áudio",toggle_audio_options)
 	inventory_panel = Inventory.new()
 	root.add_child(inventory_panel)
 	inventory_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -1307,6 +1331,7 @@ func _make_hud() -> void:
 	inventory_panel.setup(equip_item,toggle_inventory,craft,craft_ammo,maintain_equipment)
 	_make_feeder_panel(root)
 	_make_trough_panel(root)
+	_make_audio_panel(root)
 
 func _update_hud() -> void:
 	hud_quad.text = "Quadriciclo: %d%% combustível | Reserva: %d | %s" % [int(quad_data.fuel),bag.fuel,"5 descer • 6 abastecer" if player.driving else "5 montar"] if quad_data.owned else "Quadriciclo: procure um abandonado • 5 ferros para recuperar"
@@ -1594,6 +1619,7 @@ func toggle_feeder() -> void:
 		_notice("Aproxime-se de um comedouro acessível.")
 		return
 	inventory_panel.visible = false
+	audio_panel.visible = false
 	trough_panel.visible = false
 	feeder_panel.visible = true
 	_refresh_feeder_panel()
@@ -1722,6 +1748,7 @@ func toggle_trough() -> void:
 		_notice("Aproxime-se de um bebedouro acessível.")
 		return
 	inventory_panel.visible = false
+	audio_panel.visible = false
 	feeder_panel.visible = false
 	trough_panel.visible = true
 	_refresh_trough_panel()
@@ -1821,3 +1848,54 @@ func toggle_companion() -> void:
 	actor.threat = null
 	_notice("O cachorro acompanha você." if follow else "O cachorro fica de guarda aqui.")
 	save_game()
+
+func _make_audio_panel(root: Control) -> void:
+	audio_panel = PanelContainer.new()
+	root.add_child(audio_panel)
+	audio_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	audio_panel.offset_left = -330
+	audio_panel.offset_right = -20
+	audio_panel.offset_top = 16
+	var margin = MarginContainer.new()
+	for edge in ["top","bottom","left","right"]:
+		margin.add_theme_constant_override("margin_"+edge,12)
+	audio_panel.add_child(margin)
+	var layout = VBoxContainer.new()
+	layout.add_theme_constant_override("separation",8)
+	margin.add_child(layout)
+	var title = _label(layout,22)
+	title.text = "ÁUDIO"
+	for entry in [["master","Volume geral"],["ambience","Ambiente"],["effects","Efeitos"]]:
+		var row = HBoxContainer.new()
+		layout.add_child(row)
+		var name_label = _label(row,15)
+		name_label.text = entry[1]
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var value_label = _label(row,15)
+		value_label.text = "%d%%" % roundi(float(audio_settings[entry[0]])*100.0)
+		audio_value_labels[entry[0]] = value_label
+		var slider = HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = float(audio_settings[entry[0]])
+		layout.add_child(slider)
+		slider.value_changed.connect(_audio_changed.bind(entry[0]))
+	_button(layout,"Fechar",toggle_audio_options)
+	audio_panel.visible = false
+
+func _audio_changed(value: float,key: String) -> void:
+	audio_settings[key] = clampf(value,0.0,1.0)
+	audio_value_labels[key].text = "%d%%" % roundi(float(audio_settings[key])*100.0)
+	soundscape.apply_settings(audio_settings)
+
+func toggle_audio_options() -> void:
+	if not is_instance_valid(audio_panel):
+		return
+	audio_panel.visible = not audio_panel.visible
+	if audio_panel.visible:
+		inventory_panel.visible = false
+		feeder_panel.visible = false
+		trough_panel.visible = false
+	else:
+		save_game()

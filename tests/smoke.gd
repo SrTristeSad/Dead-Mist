@@ -512,6 +512,27 @@ func _run() -> void:
 		game._enter_zone(true)
 		if not is_instance_valid(game._companion_actor()):
 			failures.append("Guard persistence")
+	# Procedural audio resources, loop boundaries, settings and region reset.
+	var SoundRules = load("res://scripts/soundscape.gd")
+	var audio_wind_test = SoundRules.synthesize("wind")
+	var audio_step_test = SoundRules.synthesize("step")
+	if audio_wind_test.data.size()!=22050*4*2 or audio_wind_test.loop_mode!=AudioStreamWAV.LOOP_FORWARD or audio_wind_test.loop_end!=22050*4:
+		failures.append("Ambient audio loop")
+	if audio_step_test.data.size()==0 or audio_step_test.loop_mode!=AudioStreamWAV.LOOP_DISABLED:
+		failures.append("Audio one shot")
+	var sound_values = SoundRules.clean_settings({"master":2.0,"ambience":-1.0,"effects":0.5})
+	if sound_values.master!=1.0 or sound_values.ambience!=0.0 or sound_values.effects!=0.5 or SoundRules.gain(0.0)!=-80.0:
+		failures.append("Audio settings bounds")
+	if game.soundscape.streams.size()!=14 or game.soundscape.voices.size()!=8:
+		failures.append("Audio resource pool")
+	game._audio_changed(0.25,"master")
+	if game.soundscape.master!=0.25 or game.audio_settings.master!=0.25:
+		failures.append("Audio volume setting")
+	game.soundscape.step_distance = 1.0
+	game._enter_zone(false)
+	if game.soundscape.step_distance!=0.0:
+		failures.append("Audio region reset")
+	game._enter_zone(true)
 	# Verify deterministic resource generation and valid positions.
 	var ZoneScript = load("res://scripts/zone.gd")
 	var a = ZoneScript.new()
